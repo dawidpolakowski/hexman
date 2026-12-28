@@ -25,7 +25,7 @@ function createWindow(): void {
     minWidth: 900,
     minHeight: 560,
     show: false,
-    backgroundColor: '#010409',
+    backgroundColor: '#202524',
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
@@ -66,6 +66,7 @@ function handle(
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
+  if (is.dev && process.platform === 'darwin') app.dock?.setIcon(icon)
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.hexman.app')
 
