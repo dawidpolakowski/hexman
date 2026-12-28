@@ -2,6 +2,13 @@
 
 All notable changes to Hexman. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- Plain HTTP requests go through a proxy the standard way instead of a tunnel, which more corporate proxies accept. HTTPS still uses a tunnel.
+- Upgrade Electron to 45, undici to 8 and electron-vite to 6.
+
 ## 0.3.0 - 2026-12-28
 
 Run multi-step API tests from one `.http` file on the desktop and in CI, and share collections as plain files.
