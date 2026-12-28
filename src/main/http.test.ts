@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { readFileSync } from 'node:fs'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import {
+  createServer,
+  request,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse
+} from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { connect, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -15,6 +21,7 @@ let base: string
 let tlsBase: string
 let proxyUrl: string
 const tunneled: string[] = []
+const forwarded: string[] = []
 
 function echo(req: IncomingMessage, res: ServerResponse): void {
   const chunks: Buffer[] = []
@@ -56,8 +63,16 @@ beforeAll(async () => {
   )
   tlsBase = `https://127.0.0.1:${await listen(tlsServer)}`
 
-  // A minimal CONNECT proxy that records where it tunnels to.
-  proxy = createServer((_req, res) => res.writeHead(405).end())
+  // A minimal proxy that records what it forwards (http) and where it tunnels to (https).
+  proxy = createServer((req, res) => {
+    forwarded.push(req.url ?? '')
+    req.pipe(
+      request(req.url ?? '', { method: req.method, headers: req.headers }, (upstream) => {
+        res.writeHead(upstream.statusCode ?? 502, upstream.headers)
+        upstream.pipe(res)
+      })
+    )
+  })
   proxy.on('connect', (req: IncomingMessage, client, head) => {
     tunneled.push(req.url ?? '')
     const [host, port] = (req.url ?? '').split(':')
@@ -205,13 +220,15 @@ describe('network settings', () => {
   })
 
   it('sends requests through the configured proxy', async () => {
-    tunneled.length = 0
-    const res = await sendRequest(
-      { method: 'GET', url: `${base}/via-proxy`, headers: {} },
-      { network: { proxy: proxyUrl } }
-    )
-    expect(res.ok && res.response.status).toBe(200)
-    expect(tunneled).toEqual([new URL(base).host])
+    const network = { proxy: proxyUrl, verifyTls: false }
+    const send = async (url: string): Promise<unknown> => {
+      const res = await sendRequest({ method: 'GET', url, headers: {} }, { network })
+      return res.ok ? res.response.status : res.error
+    }
+    expect(await send(`${base}/via-proxy`)).toBe(200)
+    expect(await send(`${tlsBase}/via-proxy`)).toBe(200)
+    expect(forwarded).toEqual([`${base}/via-proxy`])
+    expect(tunneled).toEqual([new URL(tlsBase).host])
   })
 
   it('reports an unusable proxy setting', async () => {
