@@ -46,7 +46,7 @@ Start `npm run demo` in another terminal. Open **Request sheet** in the sidebar 
 **Save as** (Ctrl+S or Cmd+S) writes a plain `.http` file. **Open** loads one. The editor keeps a draft while you switch views. Save your work before closing Hexman. Sheets live separately from workspace exports and collections.
 
 - Start with `@name = value` variables and shared headers, one per line. Variables resolve in order and can override the selected environment. Every request inherits shared headers. Review all destinations before using a shared credential.
-- Begin each step with `### Title`. Before the method, use `# @expect 201` for an exact status or a family like `2xx` (the default). A sheet can contain up to 100 steps.
+- Begin each step with `### Title`. Before the method, use `# @expect 201` for an exact status or a family like `2xx` (the default). Redirects are followed unless the step expects a 3xx status. A sheet can contain up to 100 steps.
 - Use `# @assert $.name = Ada Lovelace` to compare the text of a JSON value. Capture a value with `# @capture userId = $.id` and use `{{userId}}` in later steps. Captures last for one run. They cannot change a later request's origin.
 - Write a method and absolute HTTP(S) URL. Local headers on following lines override shared headers by name. Leave a blank line before a body. Substitution inserts literal text, so check URL encoding and JSON quoting.
 - **Stop on first failure** is enabled by default. Disable it for independent tests. **Stop** cancels the active request and skips remaining steps. Requests already processed by the server can have lasting effects.

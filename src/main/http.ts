@@ -83,6 +83,7 @@ export async function sendRequest(
       method,
       headers: input.headers,
       body: NO_BODY_METHODS.has(method) || !input.body ? undefined : input.body,
+      redirect: input.redirect === 'manual' ? 'manual' : 'follow',
       signal: controller.signal,
       dispatcher
     })

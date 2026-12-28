@@ -22,6 +22,7 @@ function echo(req: IncomingMessage, res: ServerResponse): void {
   req.on('end', () => {
     res.setHeader('content-type', 'application/json')
     if (req.url === '/missing') res.statusCode = 404
+    if (req.url === '/redirect') res.writeHead(302, { location: '/missing' })
     const reply = (): void => {
       res.end(
         JSON.stringify({
@@ -80,6 +81,13 @@ afterAll(() => {
 })
 
 describe('sendRequest', () => {
+  it('returns a redirect as it is only on request', async () => {
+    const input = { method: 'GET', url: `${base}/redirect`, headers: {} }
+    const followed = await sendRequest(input)
+    const manual = await sendRequest({ ...input, redirect: 'manual' })
+    expect([followed, manual].map((r) => r.ok && r.response.status)).toEqual([404, 302])
+  })
+
   it('returns status, timing, size and headers', async () => {
     const res = await sendRequest({
       method: 'GET',

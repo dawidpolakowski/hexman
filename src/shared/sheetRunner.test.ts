@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { HttpRequestInput, HttpResult } from './http'
 import { parseSheet } from './sheet'
+import { matchesText, parseExact } from './jsonPath'
 import { prepareSheet, runSheet, type StepResult } from './sheetRunner'
 
 const sheet = `@api = {{base}}/v1
@@ -142,6 +143,83 @@ describe('request sheets', () => {
     })
     expect(results[1].failure).toMatch(/origin/)
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('splits requests on ### without a space', () => {
+    const { steps } = parseSheet('### A\nPOST http://a/\n\n{"a":1}\n\n###B\nGET http://a/b')
+    expect(steps.map((s) => [s.title, s.body])).toEqual([
+      ['A', '{"a":1}'],
+      ['B', undefined]
+    ])
+  })
+
+  it('rejects checks outside a request instead of ignoring them', () => {
+    expect(() => parseSheet('# @expect 201\n### A\nGET http://a/')).toThrow('Line 1')
+    expect(() => parseSheet('### A\nGET http://a/\n# @assert $.a = 1')).toThrow('Line 3')
+  })
+
+  it('does not send commented-out headers', () => {
+    const { steps } = parseSheet('### A\nGET http://a/\n#Authorization: x\n# Accept: y\nX-A: 1')
+    expect(steps[0].headers).toEqual({ 'X-A': '1' })
+  })
+
+  it('parses a malformed long assertion quickly', () => {
+    const started = performance.now()
+    expect(() => parseSheet(`### A\n# @assert $${' '.repeat(60_000)}x\nGET http://a/`)).toThrow(
+      'Line 2'
+    )
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  async function run(source: string, body: string): Promise<[HttpRequestInput[], StepResult[]]> {
+    const inputs: HttpRequestInput[] = []
+    const results: StepResult[] = []
+    await runSheet({
+      sheet: parseSheet(source),
+      environment: {},
+      signal: new AbortController().signal,
+      stopOnFailure: true,
+      send: async (input) => {
+        inputs.push(input)
+        return response(200, body)
+      },
+      onResult: (r) => results.push(r)
+    })
+    return [inputs, results]
+  }
+
+  it('keeps every digit of captured ids', async () => {
+    const [inputs] = await run(
+      '### A\n# @capture id = $.id\n# @capture all = $\nGET http://a/\n### B\nPOST http://a/{{id}}\n\n{{all}}',
+      '{"id":12345678901234567891}'
+    )
+    expect(inputs[1].url).toBe('http://a/12345678901234567891')
+    expect(inputs[1].body).toBe('{"id":12345678901234567891}')
+  })
+
+  it('compares numbers by text or value within number precision', () => {
+    const { price, id } = parseExact('{"price":10.50,"id":12345678901234567891}') as Record<
+      string,
+      unknown
+    >
+    expect(['10.50', '10.5', '10.51'].map((v) => matchesText(price, v))).toEqual([
+      true,
+      true,
+      false
+    ])
+    expect(matchesText(id, '12345678901234567891')).toBe(true)
+    expect(matchesText(id, '12345678901234567000')).toBe(false)
+  })
+
+  it('allows dynamic values in the host', async () => {
+    const [inputs, results] = await run('### A\nGET http://{{$uuid}}.example.test/', '{}')
+    expect(inputs).toHaveLength(1)
+    expect(results[0].failure).toBeUndefined()
+  })
+
+  it('asks for the redirect itself only when a step expects one', async () => {
+    const [inputs] = await run('### A\nGET http://a/\n### B\n# @expect 302\nGET http://a/', '{}')
+    expect(inputs.map((i) => i.redirect)).toEqual([undefined, 'manual'])
   })
 
   it('stops after a failed assertion', async () => {

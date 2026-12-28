@@ -2,8 +2,8 @@
 import type { HttpRequestInput, HttpResult } from './http'
 import type { SharedResult } from './ai'
 import type { Sheet, SheetStep } from './sheet'
-import { readPath, parsePath } from './jsonPath'
-import { substitute } from './variables'
+import { jsonText, matchesText, parseExact, parsePath, readPath } from './jsonPath'
+import { pinDynamic, substitute } from './variables'
 import { statusMatches } from './http'
 
 export interface StepResult {
@@ -36,13 +36,19 @@ function resolve(step: SheetStep, vars: Vars): HttpRequestInput {
       return [key, resolved]
     })
   )
-  return { method: step.method, url, headers, body: step.body && expand(step.body, vars) }
+  return {
+    method: step.method,
+    url,
+    headers,
+    body: step.body && expand(step.body, vars),
+    // A step that expects a redirect checks the redirect itself, not the page behind it.
+    ...(step.expected.startsWith('3') ? { redirect: 'manual' as const } : {})
+  }
 }
 
 // Check the entire sheet before sending even the first request. Captures will
 // be available only at runtime, so use a placeholder for their values here.
-export function prepareSheet(sheet: Sheet, environment: Vars): { vars: Vars; origins: string[] } {
-  const origins: string[] = []
+export function prepareSheet(sheet: Sheet, environment: Vars): Vars {
   const vars: Vars = Object.assign(Object.create(null), environment)
   let budget = 4_000_000
   for (const [name, value] of sheet.variables) {
@@ -52,7 +58,7 @@ export function prepareSheet(sheet: Sheet, environment: Vars): { vars: Vars; ori
   const preview: Vars = Object.assign(Object.create(null), vars)
   for (const step of sheet.steps) {
     try {
-      origins.push(new URL(resolve(step, preview).url).origin)
+      resolve(step, preview)
       for (const assertion of step.assertions) {
         parsePath(assertion.path)
         expand(assertion.value, preview)
@@ -65,7 +71,7 @@ export function prepareSheet(sheet: Sheet, environment: Vars): { vars: Vars; ori
       throw new Error(`Line ${step.line}: ${(error as Error).message}`)
     }
   }
-  return { vars, origins }
+  return vars
 }
 
 interface Options {
@@ -85,13 +91,16 @@ export async function runSheet({
   onResult,
   stopOnFailure
 }: Options): Promise<void> {
-  const { vars, origins } = prepareSheet(sheet, environment)
-  for (const [index, step] of sheet.steps.entries()) {
+  const vars = prepareSheet(sheet, environment)
+  // The same variables with a placeholder for each capture: what the origin is without them.
+  const reference: Vars = Object.assign(Object.create(null), vars)
+  for (const step of sheet.steps) {
     if (signal.aborted) return
     let result: HttpResult
     try {
-      const input = resolve(step, vars)
-      if (new URL(input.url).origin !== origins[index])
+      const url = pinDynamic(step.url)
+      const input = resolve({ ...step, url }, vars)
+      if (new URL(input.url).origin !== new URL(expand(url, reference)).origin)
         throw new Error('Captured values cannot change the request origin')
       result = await send(input)
     } catch (error) {
@@ -104,23 +113,26 @@ export async function runSheet({
       failure = `Expected ${step.expected}, got ${result.response.status}`
     else if (step.captures.length || step.assertions.length) {
       try {
-        const body: unknown = JSON.parse(result.response.body)
-        const valueAt = (path: string): string => {
+        const body: unknown = parseExact(result.response.body)
+        const valueAt = (path: string): unknown => {
           const value = readPath(body, path)
           if (value === undefined) throw new Error(`Missing JSON value at ${path}`)
-          return typeof value === 'string' ? value : JSON.stringify(value)
+          return value
         }
         for (const check of step.assertions) {
-          if (valueAt(check.path) !== expand(check.value, vars))
+          if (!matchesText(valueAt(check.path), expand(check.value, vars)))
             throw new Error(`Assertion failed at ${check.path}`)
         }
-        const values = step.captures.map(({ name, path }) => [name, valueAt(path)] as const)
+        const values = step.captures.map(
+          ({ name, path }) => [name, jsonText(valueAt(path))] as const
+        )
         for (const [key, value] of values) vars[key] = value
       } catch (error) {
         failure =
           error instanceof SyntaxError ? 'Expected a JSON response' : (error as Error).message
       }
     }
+    for (const { name } of step.captures) reference[name] = '1'
     // Never reuse an older capture if the current step failed.
     if (failure) for (const { name } of step.captures) delete vars[name]
     onResult({ result, failure })

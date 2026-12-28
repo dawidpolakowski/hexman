@@ -20,6 +20,13 @@ const DYNAMIC: Record<string, () => string> = {
 
 export const DYNAMIC_VARS = Object.keys(DYNAMIC)
 
+/** Replaces only {{$uuid}}-style values, so the rest can be expanded more than once. */
+export function pinDynamic(text: string): string {
+  return text.replace(/\{\{\s*(\$\w+)\s*\}\}/g, (match, name: string) =>
+    Object.hasOwn(DYNAMIC, name) ? DYNAMIC[name]() : match
+  )
+}
+
 /** Replaces {{name}} with environment values and {{$uuid}}-style dynamic values. */
 export function substitute(text: string, vars: Record<string, string>, limit = Infinity): string {
   let remaining = limit - text.length

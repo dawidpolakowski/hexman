@@ -38,12 +38,14 @@ export function parseSheet(source: string): Sheet {
     if (!match) return fail(i, 'Expected a header like Accept: application/json')
     headers.set(match[1].toLowerCase(), [match[1], match[2]])
   }
-  const divider = /^###(?:\s|$)/
+  const divider = /^###(?!#)/
+  const directive = /^#\s*@/
   let i = 0
   while (i < lines.length && !divider.test(lines[i])) {
     const line = lines[i].trim()
     const variable = /^@([\w.-]+)\s*=\s*(.*)$/.exec(line)
     if (variable) variables.push([variable[1], variable[2]])
+    else if (directive.test(line)) fail(i, 'Put @expect, @assert and @capture below a ### title')
     else if (line && !line.startsWith('#')) header(i, shared)
     i++
   }
@@ -59,11 +61,11 @@ export function parseSheet(source: string): Sheet {
       if (line && !line.startsWith('#')) break
       const expect = /^#\s*@expect\s+([1-5](?:\d\d|xx))$/i.exec(line)
       const capture = /^#\s*@capture\s+([\w.-]+)\s*=\s*(\$.+|\$)$/.exec(line)
-      const assertion = /^#\s*@assert\s+(\$[^=]*?)\s*=\s*(.*)$/.exec(line)
+      const assertion = /^#\s*@assert\s+(\$[^=]*)=(.*)$/.exec(line)
       if (expect) expected = expect[1].toLowerCase()
-      else if (assertion) assertions.push({ path: assertion[1], value: assertion[2] })
+      else if (assertion) assertions.push({ path: assertion[1].trim(), value: assertion[2].trim() })
       else if (capture) captures.push({ name: capture[1], path: capture[2] })
-      else if (/^#\s*@/.test(line)) fail(i, 'Invalid @expect, @assert or @capture directive')
+      else if (directive.test(line)) fail(i, 'Invalid @expect, @assert or @capture directive')
       i++
     }
     const request = /^(\w+)\s+(.+)$/i.exec(lines[i]?.trim() ?? '')
@@ -75,7 +77,12 @@ export function parseSheet(source: string): Sheet {
     const line = i + 1
     i++
     const headers = new Map(shared)
-    while (i < lines.length && !divider.test(lines[i]) && lines[i].trim()) header(i++, headers)
+    while (i < lines.length && !divider.test(lines[i]) && lines[i].trim()) {
+      const line = lines[i].trim()
+      if (directive.test(line)) fail(i, 'Put @expect, @assert and @capture above the method')
+      if (!line.startsWith('#')) header(i, headers)
+      i++
+    }
     if (i < lines.length && !lines[i].trim()) i++
     const bodyStart = i
     while (i < lines.length && !divider.test(lines[i])) i++

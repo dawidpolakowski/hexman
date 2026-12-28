@@ -7,6 +7,8 @@ export interface HttpRequestInput {
   url: string
   headers: Record<string, string>
   body?: string
+  /** 'manual' returns a 3xx response as it is; by default redirects are followed. */
+  redirect?: 'manual'
 }
 
 export interface HttpResponseOutput {

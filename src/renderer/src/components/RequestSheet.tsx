@@ -55,6 +55,9 @@ export default function RequestSheet({
   const [stopOnFailure, setStopOnFailure] = useState(true)
   const [runEnv, setRunEnv] = useState('')
   const [stopped, setStopped] = useState(false)
+  // The ref blocks a run at once; the state disables the controls while a file loads.
+  const loadingFile = useRef(false)
+  const [loading, setLoading] = useState(false)
   const active = useRef<{ controller: AbortController; id: string } | null>(null)
   const parsed = useMemo(() => {
     try {
@@ -77,7 +80,13 @@ export default function RequestSheet({
   }
   async function open(): Promise<void> {
     setOpening(false)
-    const result = await window.api.openFile('http')
+    if (active.current || loadingFile.current) return
+    loadingFile.current = true
+    setLoading(true)
+    const result = await window.api.openFile('http').finally(() => {
+      loadingFile.current = false
+      setLoading(false)
+    })
     if (result.status === 'error') setMessage(result.error)
     if (result.status === 'opened') {
       edit(result.content)
@@ -95,7 +104,7 @@ export default function RequestSheet({
     }
   }
   async function run(): Promise<void> {
-    if (!parsed.sheet || active.current) return
+    if (!parsed.sheet || active.current || loadingFile.current) return
     const controller = new AbortController()
     const id = crypto.randomUUID()
     active.current = { controller, id }
@@ -160,7 +169,7 @@ export default function RequestSheet({
         <span className="spacer" />
         <button
           className="btn"
-          disabled={running}
+          disabled={running || loading}
           onClick={() => (dirty ? setOpening(true) : open())}
         >
           Open
@@ -176,7 +185,7 @@ export default function RequestSheet({
           <button
             className="btn btn-send sheet-run"
             title="Ctrl or Command + Enter"
-            disabled={!steps.length}
+            disabled={!steps.length || loading}
             onClick={run}
           >
             ▶ Run all
@@ -196,7 +205,7 @@ export default function RequestSheet({
             aria-label="HTTP request sheet"
             spellCheck={false}
             value={source}
-            readOnly={running}
+            readOnly={running || loading}
             onChange={(e) => edit(e.target.value)}
           />
           <label className="check-row">
@@ -283,7 +292,7 @@ export default function RequestSheet({
       <AiLink
         dirty={dirty}
         summary={summary}
-        busy={running}
+        busy={running || loading}
         onStatus={onStatus}
         onLoad={(text) => {
           edit(text)
