@@ -2,7 +2,9 @@
 
 All notable changes to Hexman. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.0 - 2026-12-28
+
+Run multi-step API tests from one `.http` file on the desktop and in CI, and share collections as plain files.
 
 ### Added
 
@@ -31,7 +33,7 @@ All notable changes to Hexman. Versions follow [semantic versioning](https://sem
 - Upgrade Electron to 42 and make documentation screenshot updates opt-in.
 - Stored data schema 2 (suite steps carry extractors). Older versions refuse to open it instead of dropping extractors.
 
-## 0.2.0 — 2026-10-29
+## 0.2.0 - 2026-10-29
 
 Safe to hand to other testers: your data survives updates, can leave the app, and the app works behind corporate networks.
 
@@ -54,6 +56,6 @@ Safe to hand to other testers: your data survives updates, can leave the app, an
 - Navigation away from the app is blocked, only web and mail links open externally, and all browser permissions are denied.
 - macOS builds no longer declare camera, microphone, Documents or Downloads access.
 
-## 0.1.0 — 2026-10-22
+## 0.1.0 - 2026-10-22
 
 First working version: request tiles and folders, Form / cURL / JSON views, header suggestions, environments with `{{variables}}`, and JMeter-style suites with assertions and a summary report.
