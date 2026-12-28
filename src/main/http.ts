@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { EnvHttpProxyAgent, ProxyAgent, fetch, type Dispatcher } from 'undici'
+import { EnvHttpProxyAgent, ProxyAgent, fetch, type Dispatcher, type Response } from 'undici'
 import type { HttpRequestInput, HttpResult, NetworkSettings, SendOptions } from '../shared/http'
 import { normalizeNetwork } from '../shared/http'
 
@@ -50,6 +50,47 @@ export function cancelRequest(id: string): boolean {
   return !!controller
 }
 
+const REDIRECTS = new Set([301, 302, 303, 307, 308])
+const MAX_REDIRECTS = 20
+
+/**
+ * Follows redirects like fetch does, but drops every header the user set once the
+ * origin changes: fetch removes only Authorization and Cookie, not keys like X-Api-Key.
+ */
+async function fetchFollowing(
+  start: URL,
+  input: HttpRequestInput,
+  signal: AbortSignal,
+  dispatcher: Dispatcher
+): Promise<Response> {
+  let url = start
+  let method = input.method.toUpperCase()
+  let body = NO_BODY_METHODS.has(method) || !input.body ? undefined : input.body
+  let headers = Object.entries(input.headers)
+  for (let hops = 0; ; hops++) {
+    const res = await fetch(url, { method, headers, body, redirect: 'manual', signal, dispatcher })
+    const location = res.headers.get('location')
+    if (input.redirect === 'manual' || !REDIRECTS.has(res.status) || !location) return res
+    await res.body?.cancel()
+    if (hops === MAX_REDIRECTS) throw new Error(`More than ${MAX_REDIRECTS} redirects`)
+    if (!URL.canParse(location, url)) throw new Error('Redirect to an invalid URL')
+    const next = new URL(location, url)
+    if (next.protocol !== 'http:' && next.protocol !== 'https:')
+      throw new Error(`Redirect to an unsupported protocol: ${next.protocol}`)
+    const toGet =
+      res.status === 303 ? !NO_BODY_METHODS.has(method) : res.status < 303 && method === 'POST'
+    if (toGet) {
+      method = 'GET'
+      body = undefined
+      headers = headers.filter(([name]) => !/^content-/i.test(name))
+    }
+    // A body that is sent again still needs its type.
+    if (next.origin !== url.origin)
+      headers = headers.filter(([name]) => body && name.toLowerCase() === 'content-type')
+    url = next
+  }
+}
+
 export async function sendRequest(
   input: HttpRequestInput,
   options: SendOptions = {}
@@ -72,21 +113,13 @@ export async function sendRequest(
     return { ok: false, error: `Invalid proxy: ${(err as Error).message}` }
   }
 
-  const method = input.method.toUpperCase()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort('timeout'), network.timeoutMs)
   if (options.id) running.set(options.id, controller)
   const started = performance.now()
 
   try {
-    const res = await fetch(url, {
-      method,
-      headers: input.headers,
-      body: NO_BODY_METHODS.has(method) || !input.body ? undefined : input.body,
-      redirect: input.redirect === 'manual' ? 'manual' : 'follow',
-      signal: controller.signal,
-      dispatcher
-    })
+    const res = await fetchFollowing(url, input, controller.signal, dispatcher)
     const bytes = new Uint8Array(await res.arrayBuffer())
     const durationMs = Math.round(performance.now() - started)
     const text = new TextDecoder().decode(bytes)

@@ -20,6 +20,10 @@ All notable changes to Hexman. Versions follow [semantic versioning](https://sem
 - Request sheets accept `###Title` without a space, skip commented-out headers and report checks written outside a request.
 - Captured long numeric ids keep every digit, and `# @expect 302` sees the redirect itself.
 
+### Security
+
+- A redirect to another origin no longer receives the headers you set, such as `X-Api-Key`.
+
 ### Changed
 
 - Calculate exact suite statistics incrementally, retain the latest 50 failure details and reuse unchanged response views.
