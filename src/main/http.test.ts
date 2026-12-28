@@ -22,6 +22,7 @@ function echo(req: IncomingMessage, res: ServerResponse): void {
   req.on('end', () => {
     res.setHeader('content-type', 'application/json')
     if (req.url === '/missing') res.statusCode = 404
+    if (req.url === '/redirect') res.writeHead(302, { location: '/missing' })
     const reply = (): void => {
       res.end(
         JSON.stringify({
@@ -80,6 +81,64 @@ afterAll(() => {
 })
 
 describe('sendRequest', () => {
+  it('drops user headers when a redirect leaves the origin, and keeps them otherwise', async () => {
+    const seen: IncomingMessage['headers'][] = []
+    const methods: string[] = []
+    const target = createServer((req, res) => {
+      seen.push(req.headers)
+      methods.push(req.method ?? '')
+      res.end('{}')
+    })
+    const source = createServer((req, res) => {
+      if (req.url === '/end') {
+        seen.push(req.headers)
+        methods.push(req.method ?? '')
+        res.end('{}')
+        return
+      }
+      const [, status, where] = req.url!.split('/')
+      const port = (target.address() as AddressInfo).port
+      res.writeHead(Number(status), {
+        location: where === 'away' ? `http://127.0.0.1:${port}/` : '/end'
+      })
+      res.end()
+    })
+    await listen(target)
+    const from = `http://127.0.0.1:${await listen(source)}`
+    const headers = { 'X-Api-Key': 'k', Authorization: 'a', 'Content-Type': 'application/json' }
+    const send = (path: string): Promise<unknown> =>
+      sendRequest({ method: 'POST', url: from + path, headers, body: '{}' })
+    try {
+      await send('/307/away')
+      await send('/302/away')
+      await send('/307/home')
+    } finally {
+      target.close()
+      source.close()
+    }
+    expect(methods).toEqual(['POST', 'GET', 'POST'])
+    expect(seen.map((h) => [h['x-api-key'], h.authorization, h['content-type']])).toEqual([
+      [undefined, undefined, 'application/json'],
+      [undefined, undefined, undefined],
+      ['k', 'a', 'application/json']
+    ])
+  })
+
+  it('stops a redirect loop', async () => {
+    const loop = createServer((_req, res) => res.writeHead(302, { location: '/' }).end())
+    const url = `http://127.0.0.1:${await listen(loop)}/`
+    const result = await sendRequest({ method: 'GET', url, headers: {} })
+    loop.close()
+    expect(result).toEqual({ ok: false, error: 'More than 20 redirects' })
+  })
+
+  it('returns a redirect as it is only on request', async () => {
+    const input = { method: 'GET', url: `${base}/redirect`, headers: {} }
+    const followed = await sendRequest(input)
+    const manual = await sendRequest({ ...input, redirect: 'manual' })
+    expect([followed, manual].map((r) => r.ok && r.response.status)).toEqual([404, 302])
+  })
+
   it('returns status, timing, size and headers', async () => {
     const res = await sendRequest({
       method: 'GET',

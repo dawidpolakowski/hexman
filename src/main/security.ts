@@ -42,13 +42,14 @@ export function fromApp(event: IpcMainInvokeEvent, devUrl: string | undefined): 
 
 export function isHttpRequestInput(v: unknown): v is HttpRequestInput {
   if (typeof v !== 'object' || v === null) return false
-  const { method, url, headers, body } = v as Record<string, unknown>
+  const { method, url, headers, body, redirect } = v as Record<string, unknown>
   return (
     typeof method === 'string' &&
     typeof url === 'string' &&
     typeof headers === 'object' &&
     headers !== null &&
     Object.values(headers).every((h) => typeof h === 'string') &&
-    (body === undefined || typeof body === 'string')
+    (body === undefined || typeof body === 'string') &&
+    (redirect === undefined || redirect === 'manual')
   )
 }

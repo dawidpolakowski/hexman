@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { Extractor } from '../extract'
+import { EXTRACT_SOURCES, VARIABLE_NAME, createExtractor } from '../extract'
 import type { ApiRequest, Folder } from '../model'
 import type { Suite, SuiteStep } from '../suite'
-import { LIMITS, createStep, plannedSamples, summarize } from '../suite'
+import { LIMITS, createStep, plannedSamples } from '../suite'
 import type { RunState } from '../useSuiteRuns'
 import MethodBadge from './MethodBadge'
 import NumberField from './NumberField'
@@ -39,6 +41,10 @@ function SuiteEditor({
 
   const updateStep = (id: string, patch: Partial<SuiteStep>): void =>
     onChange({ steps: suite.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) })
+  const updateExtractor = (step: SuiteStep, id: string, patch: Partial<Extractor>): void =>
+    updateStep(step.id, {
+      extract: step.extract.map((ex) => (ex.id === id ? { ...ex, ...patch } : ex))
+    })
   const moveStep = (index: number, delta: number): void => {
     const steps = [...suite.steps]
     const [step] = steps.splice(index, 1)
@@ -47,19 +53,16 @@ function SuiteEditor({
   }
 
   const running = run?.running ?? false
-  const summary = run ? summarize(suite.steps, run.samples) : null
+  const summary = run?.report
   const elapsed = run ? (run.endedAt ?? run.now) - run.startedAt : 0
-  const failures = run
-    ? run.samples
-        .filter((s) => s.failures.length > 0)
-        .slice(-50)
-        .reverse()
-    : []
-  const stepLabel = (stepId: string): string => {
-    const index = suite.steps.findIndex((s) => s.id === stepId)
-    const r = byId.get(suite.steps[index]?.requestId ?? '')
-    return `${index + 1}. ${r ? r.name : 'Removed step'}`
-  }
+  const failures = summary?.failures ?? []
+  const labels = new Map(
+    summary?.rows.map(({ stepId, requestId }, i) => [
+      stepId,
+      `${i + 1}. ${byId.get(requestId)?.name ?? 'Removed request'}`
+    ])
+  )
+  const extracted = summary?.extracted ?? []
 
   let verdict = { text: 'Passed', cls: 'chip-ok' }
   if (running) verdict = { text: 'Running', cls: 'chip-muted' }
@@ -78,7 +81,11 @@ function SuiteEditor({
             aria-label="Suite name"
             onChange={(e) => onChange({ name: e.target.value })}
           />
-          <span className="env-note">{envName ? `env: ${envName}` : 'no environment'}</span>
+          <span className="env-note">
+            {running
+              ? `Running in ${run?.environment ?? 'no environment'}`
+              : (envName ?? 'No environment')}
+          </span>
           {running ? (
             <button className="btn btn-stop" onClick={onStop}>
               ■ Stop
@@ -122,7 +129,7 @@ function SuiteEditor({
 
       <section className="editor">
         <div className="field-head">
-          <span className="field-label">Steps · assertions</span>
+          <span className="field-label">Steps · assertions · extractors</span>
         </div>
         <div className="steps">
           {suite.steps.map((step, i) => {
@@ -186,6 +193,73 @@ function SuiteEditor({
                     ×
                   </button>
                 </div>
+                <div className="extractors">
+                  {step.extract.map((ex) => {
+                    const source = EXTRACT_SOURCES.find((s) => s.value === ex.source)
+                    const badName = !!ex.variable.trim() && !VARIABLE_NAME.test(ex.variable.trim())
+                    return (
+                      <div className="extractor" key={ex.id}>
+                        <span className="extract-braces">{'{{'}</span>
+                        <input
+                          className={`extract-var${badName ? ' bad' : ''}`}
+                          value={ex.variable}
+                          placeholder="token"
+                          spellCheck={false}
+                          aria-label="Variable name"
+                          title={badName ? 'Letters, digits, _ . - only' : undefined}
+                          onChange={(e) =>
+                            updateExtractor(step, ex.id, { variable: e.target.value })
+                          }
+                        />
+                        <span className="extract-braces">{'}}'}</span>
+                        <span className="extract-arrow">←</span>
+                        <select
+                          value={ex.source}
+                          aria-label="Extract from"
+                          onChange={(e) =>
+                            updateExtractor(step, ex.id, {
+                              source: e.target.value as Extractor['source']
+                            })
+                          }
+                        >
+                          {EXTRACT_SOURCES.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="extract-expr"
+                          value={ex.expr}
+                          placeholder={source?.placeholder}
+                          spellCheck={false}
+                          aria-label="Extract expression"
+                          onChange={(e) => updateExtractor(step, ex.id, { expr: e.target.value })}
+                        />
+                        <button
+                          className="tile-edit danger"
+                          aria-label="Remove extractor"
+                          onClick={() =>
+                            updateStep(step.id, {
+                              extract: step.extract.filter((x) => x.id !== ex.id)
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )
+                  })}
+                  <button
+                    className="mini-btn add-extract"
+                    title="Save a value from this response as a variable for the next steps"
+                    onClick={() =>
+                      updateStep(step.id, { extract: [...step.extract, createExtractor()] })
+                    }
+                  >
+                    + Extract variable
+                  </button>
+                </div>
               </div>
             )
           })}
@@ -215,17 +289,20 @@ function SuiteEditor({
           <div className="report-head">
             <span className={`chip ${verdict.cls}`}>{verdict.text}</span>
             <div className="progress" aria-label="Progress">
-              <div style={{ width: pct(run.samples.length, run.planned) }} />
+              <div style={{ width: pct(summary.total.samples, run.planned) }} />
             </div>
             <span className="stat">
-              {run.samples.length}/{run.planned} samples
+              {summary.total.samples}/{run.planned} samples
             </span>
             <span className="stat">{(elapsed / 1000).toFixed(1)} s</span>
             <span className="stat">
-              {elapsed ? ((run.samples.length * 1000) / elapsed).toFixed(1) : '0.0'} req/s
+              {elapsed ? ((summary.total.samples * 1000) / elapsed).toFixed(1) : '0.0'} req/s
             </span>
           </div>
           <table className="summary">
+            <caption className="hint">
+              Run environment · {run.environment ?? 'No environment'}
+            </caption>
             <thead>
               <tr>
                 <th>Step</th>
@@ -240,7 +317,7 @@ function SuiteEditor({
             <tbody>
               {summary.rows.map((row) => (
                 <tr key={row.stepId}>
-                  <td>{stepLabel(row.stepId)}</td>
+                  <td>{labels.get(row.stepId)}</td>
                   <td>{row.samples}</td>
                   <td>{row.avg}</td>
                   <td>{row.min}</td>
@@ -262,6 +339,20 @@ function SuiteEditor({
               </tr>
             </tbody>
           </table>
+          {extracted.length > 0 && (
+            <div className="extracted">
+              <div className="field-label">Extracted variables (latest sample)</div>
+              {extracted.map(([stepId, name, value]) => (
+                <div className="extracted-row" key={`${stepId} ${name}`}>
+                  <span className="failure-step">{labels.get(stepId)}</span>
+                  <code className="extracted-name">{`{{${name}}}`}</code>
+                  <span className="extracted-value" title={value}>
+                    {value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {failures.length > 0 && (
             <div className="failures">
               <div className="field-label">Failed samples (latest {failures.length})</div>
@@ -270,7 +361,7 @@ function SuiteEditor({
                   <span className="failure-where">
                     T{s.thread + 1} · loop {s.iteration + 1}
                   </span>
-                  <span className="failure-step">{stepLabel(s.stepId)}</span>
+                  <span className="failure-step">{labels.get(s.stepId)}</span>
                   <span className="failure-why">{s.failures.join(' · ')}</span>
                 </div>
               ))}

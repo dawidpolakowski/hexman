@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from 'react'
 import type { HttpRequestInput, HttpResult, NetworkSettings } from '../../shared/http'
+import ConfirmDialog from './components/ConfirmDialog'
 import EnvEditor from './components/EnvEditor'
 import ImportDialog from './components/ImportDialog'
 import RequestEditor from './components/RequestEditor'
+import RequestSheet from './components/RequestSheet'
 import SettingsEditor from './components/SettingsEditor'
 import ResponseView from './components/ResponseView'
 import type { Selection } from './components/Sidebar'
 import Sidebar from './components/Sidebar'
 import SuiteEditor from './components/SuiteEditor'
+import TopBar from './components/TopBar'
 import type { View } from './formats'
 import type { ApiRequest, Environment, Folder, RequestKind, SavedRequest } from './model'
 import {
@@ -20,6 +23,7 @@ import {
   headerSuggestions,
   parseVars,
   persist,
+  readJson,
   resolveRequest,
   restore,
   restoreActiveEnv,
@@ -32,6 +36,8 @@ import {
 } from './model'
 import type { Suite } from './suite'
 import { createSuite, persistSuites, restoreSuites } from './suite'
+import type { LoadMode } from './useCollections'
+import { useCollections } from './useCollections'
 import { useSuiteRuns } from './useSuiteRuns'
 import type { ImportLine, MigrationResult, Workspace } from './workspace'
 import {
@@ -40,7 +46,8 @@ import {
   isEmptyWorkspace,
   mergeById,
   parseWorkspace,
-  serializeWorkspace
+  serializeWorkspace,
+  syncById
 } from './workspace'
 
 interface Notice {
@@ -55,6 +62,10 @@ interface PendingImport {
   lines: ImportLine[]
 }
 
+type DeleteTarget = { type: 'request' | 'folder' | 'suite' | 'env'; id: string }
+
+const FOCUS_KEY = 'hexman.focus.v1'
+const LIGHT_KEY = 'hexman.light.v1'
 const NOTICE_MS = 8000
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
 
@@ -64,6 +75,12 @@ function initialRequests(): ApiRequest[] {
 }
 
 function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
+  const [aiStatus, setAiStatus] = useState('')
+  const [focus, setFocus] = useState(() => readJson(FOCUS_KEY) === true)
+  const [light, setLight] = useState(() => readJson(LIGHT_KEY) === true)
+  const [deletion, setDeletion] = useState<DeleteTarget | null>(null)
+  useEffect(() => writeJson(FOCUS_KEY, focus), [focus])
+  useEffect(() => writeJson(LIGHT_KEY, light), [light])
   const [initial] = useState(initialRequests)
   const [requests, setRequests] = useState<ApiRequest[]>(initial)
   const [folders, setFolders] = useState<Folder[]>(restoreFolders)
@@ -76,6 +93,9 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
   const [results, setResults] = useState<Record<string, HttpResult>>({})
   const [sending, setSending] = useState<Set<string>>(new Set())
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
+  const [pendingFolder, setPendingFolder] = useState<string | null>(null)
+  // Bumped whenever saved requests reach storage, so the collections folder follows.
+  const [savedVersion, setSavedVersion] = useState(0)
   const [notice, setNotice] = useState<Notice | null>(() =>
     migration.status === 'migrated'
       ? {
@@ -86,9 +106,12 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
       : null
   )
   // Last saved version of each saved request: edits only reach disk on Save.
-  const snapshots = useRef(
-    new Map<string, SavedRequest>(initial.filter((r) => r.saved).map((r) => [r.id, toSaved(r)]))
+  const [initialSnapshots] = useState(
+    () =>
+      new Map<string, SavedRequest>(initial.filter((r) => r.saved).map((r) => [r.id, toSaved(r)]))
   )
+
+  const snapshots = useRef(initialSnapshots)
 
   // Folders, suites and environments are saved as you go.
   useEffect(() => writeJson(KEYS.folders, folders), [folders])
@@ -105,19 +128,26 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
 
   const activeEnv = environments.find((e) => e.id === activeEnvId) ?? null
   const vars = activeEnv ? parseVars(activeEnv.vars) : {}
-  const toInput = (r: ApiRequest): HttpRequestInput => buildHttpInput(resolveRequest(r, vars))
+  const toInput = (r: ApiRequest, extra: Record<string, string> = {}): HttpRequestInput =>
+    buildHttpInput(resolveRequest(r, { ...vars, ...extra }))
 
-  const { runs, start, stop } = useSuiteRuns((requestId) => {
-    const r = requests.find((x) => x.id === requestId)
-    return r ? toInput(r) : undefined
-  }, network)
+  const { runs, start, stop, discard } = useSuiteRuns(
+    (requestId, threadVars) => {
+      const r = requests.find((x) => x.id === requestId)
+      return r ? toInput(r, threadVars) : undefined
+    },
+    network,
+    activeEnv?.name ?? null
+  )
 
   const request =
     selected.type === 'request' ? requests.find((r) => r.id === selected.id) : undefined
   const suite = selected.type === 'suite' ? suites.find((s) => s.id === selected.id) : undefined
   const env = selected.type === 'env' ? environments.find((e) => e.id === selected.id) : undefined
+  const sheetShown = selected.type === 'sheet'
   const settingsShown = selected.type === 'settings'
-  const shownRequest = request ?? (suite || env || settingsShown ? undefined : requests[0])
+  const shownRequest =
+    request ?? (suite || env || settingsShown || sheetShown ? undefined : requests[0])
 
   const firstRequest = (list: ApiRequest[] = requests): Selection => ({
     type: 'request',
@@ -132,7 +162,10 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
       .filter((r) => snapshots.current.has(r.id))
       .map((r) => ({ ...r, ...snapshots.current.get(r.id)!, folderId: r.folderId }))
 
-  const persistSaved = (list: ApiRequest[]): void => persist(onDisk(list))
+  const persistSaved = (list: ApiRequest[]): void => {
+    persist(onDisk(list))
+    setSavedVersion((v) => v + 1)
+  }
 
   const updateRequest = (id: string, patch: Partial<ApiRequest>): void => {
     setRequests((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch, dirty: r.saved } : r)))
@@ -230,7 +263,7 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
     setSuites((ss) => ss.map((s) => (s.id === id ? { ...s, ...patch } : s)))
 
   const removeSuite = (id: string): void => {
-    stop(id)
+    discard(id)
     setSuites(suites.filter((s) => s.id !== id))
     if (selected.type === 'suite' && selected.id === id) setSelected(firstRequest())
   }
@@ -252,6 +285,19 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
     if (activeEnvId === id) setActiveEnvId(null)
     if (selected.type === 'env' && selected.id === id) setSelected(firstRequest())
   }
+
+  const items = { request: requests, folder: folders, suite: suites, env: environments }
+  const removers = {
+    request: removeRequest,
+    folder: removeFolder,
+    suite: removeSuite,
+    env: removeEnv
+  }
+  const toDelete = deletion && items[deletion.type].find((item) => item.id === deletion.id)
+  const references =
+    deletion?.type === 'request'
+      ? suites.filter((s) => s.steps.some((step) => step.requestId === deletion.id)).length
+      : 0
 
   /* ---- export / import ---- */
 
@@ -311,8 +357,86 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
     setNotice({ kind: 'ok', text: `Imported ${fileName(path)}` })
   }
 
+  /* ---- collections folder ---- */
+
+  const loadFromFolder = (disk: Workspace, mode: LoadMode, root: string): void => {
+    const keep = mode === 'connect' // connecting adds the folder to what's here; later loads mirror it
+    const fromDisk = disk.requests.map((r) => ({ ...r, saved: true, dirty: false }))
+    const diskIds = new Set(fromDisk.map((r) => r.id))
+    // Unsaved edits win over the file; a request edited here but gone from the folder stays.
+    const edited = new Map(requests.filter((r) => r.dirty).map((r) => [r.id, r]))
+    const saved = syncById(
+      requests.filter((r) => r.saved),
+      fromDisk,
+      keep
+    ).map((r) => edited.get(r.id) ?? r)
+    const orphans = [...edited.values()].filter((r) => !saved.some((s) => s.id === r.id))
+    const next = [...saved, ...orphans, ...requests.filter((r) => !r.saved)]
+
+    for (const r of disk.requests) snapshots.current.set(r.id, r)
+    if (!keep) {
+      for (const id of [...snapshots.current.keys()]) {
+        if (!diskIds.has(id) && !edited.has(id)) snapshots.current.delete(id)
+      }
+    }
+    setRequests(next.length ? next : [createRequest([])])
+    persistSaved(next)
+
+    const collapsed = new Map(folders.map((f) => [f.id, f.collapsed]))
+    setFolders(
+      syncById(
+        folders,
+        disk.folders.map((f) => ({ ...f, collapsed: collapsed.get(f.id) ?? false })),
+        keep
+      )
+    )
+    setSuites(syncById(suites, disk.suites, keep))
+    setEnvironments(syncById(environments, disk.environments, keep))
+    if (mode === 'connect') {
+      const count = disk.requests.length + disk.suites.length + disk.environments.length
+      const loaded = count
+        ? `Loaded ${count} item(s) from it.`
+        : 'Your saved items are now kept there as files.'
+      setNotice({ kind: 'ok', text: `Connected to ${root}. ${loaded}` })
+    }
+  }
+
+  const collections = useCollections(
+    () => ({ requests: onDisk(requests).map(toSaved), folders, suites, environments }),
+    JSON.stringify([savedVersion, folders.map((f) => [f.id, f.name]), suites, environments]),
+    loadFromFolder,
+    (text) => setNotice({ kind: 'error', text })
+  )
+
+  const chooseFolder = async (): Promise<void> => {
+    const choice = await window.api.chooseCollectionsFolder()
+    if (choice.status === 'error') setNotice({ kind: 'error', text: choice.error })
+    if (choice.status !== 'chosen') return
+    if (choice.isCollections || choice.empty) await connectFolder()
+    else setPendingFolder(choice.path)
+  }
+
+  const connectFolder = async (): Promise<void> => {
+    setPendingFolder(null)
+    if (await window.api.connectCollections()) await collections.load('connect')
+  }
+
+  const disconnectFolder = async (): Promise<void> => {
+    await collections.disconnect()
+    setNotice({
+      kind: 'ok',
+      text: 'Disconnected. Your items stay in Hexman; the files stay in the folder.'
+    })
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (document.querySelector('dialog[open]') || e.defaultPrevented) return
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        if (!e.repeat) setFocus((current) => !current)
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && shownRequest) {
         e.preventDefault()
         saveRequest(shownRequest.id)
@@ -329,8 +453,18 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
   )
 
   return (
-    <div className="shell">
+    <div className="shell" data-theme={light ? 'light' : 'dark'} data-focus={focus}>
+      <TopBar
+        environments={environments}
+        activeEnvId={activeEnvId}
+        onActivateEnv={setActiveEnvId}
+        focus={focus}
+        onFocusChange={setFocus}
+        light={light}
+        onThemeChange={setLight}
+      />
       <Sidebar
+        aiStatus={aiStatus}
         requests={requests}
         folders={folders}
         suites={suites}
@@ -340,21 +474,27 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
         runningSuites={runningSuites}
         onSelect={setSelected}
         onNewRequest={addRequest}
-        onDeleteRequest={removeRequest}
+        onDeleteRequest={(id) => setDeletion({ type: 'request', id })}
         onMoveRequest={moveRequest}
         onNewFolder={addFolder}
         onRenameFolder={(id, name) => patchFolder(id, () => ({ name }))}
         onToggleFolder={(id) => patchFolder(id, (f) => ({ collapsed: !f.collapsed }))}
-        onDeleteFolder={removeFolder}
+        onDeleteFolder={(id) => setDeletion({ type: 'folder', id })}
         onNewSuite={addSuite}
-        onDeleteSuite={removeSuite}
+        onDeleteSuite={(id) => setDeletion({ type: 'suite', id })}
         onNewEnv={addEnv}
-        onDeleteEnv={removeEnv}
-        onActivateEnv={setActiveEnvId}
+        onDeleteEnv={(id) => setDeletion({ type: 'env', id })}
         onImport={startImport}
         onExport={exportWorkspace}
       />
       <main className={`workspace${shownRequest ? '' : ' workspace-scroll'}`}>
+        <RequestSheet
+          visible={sheetShown}
+          vars={vars}
+          envName={activeEnv?.name ?? 'No environment'}
+          network={network}
+          onStatus={setAiStatus}
+        />
         {shownRequest && (
           <>
             <RequestEditor
@@ -394,7 +534,11 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
         {settingsShown && (
           <SettingsEditor
             network={network}
+            collectionsRoot={collections.root}
             onChange={(patch) => setNetwork((n) => ({ ...n, ...patch }))}
+            onChooseFolder={chooseFolder}
+            onReloadFolder={() => collections.load('rescan')}
+            onDisconnectFolder={disconnectFolder}
           />
         )}
         {env && (
@@ -407,6 +551,30 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
           />
         )}
       </main>
+      {deletion && toDelete && (
+        <ConfirmDialog
+          title={`Delete “${toDelete.name}”?`}
+          confirmLabel="Delete"
+          destructive
+          onCancel={() => setDeletion(null)}
+          onConfirm={() => {
+            removers[deletion.type](deletion.id)
+            setDeletion(null)
+          }}
+        >
+          <p className="hint">
+            {deletion.type === 'folder'
+              ? 'Requests in this folder will move to the root.'
+              : deletion.type === 'suite'
+                ? 'This removes the suite and its report. Saved requests stay in place.'
+                : deletion.type === 'env'
+                  ? 'This removes all variables in this environment.'
+                  : 'This removes the request and any unsaved edits.'}
+            {references > 0 && ` Steps in ${references} suite(s) will lose their request.`}
+            {collections.root && ' Changes also apply to your connected collections folder.'}
+          </p>
+        </ConfirmDialog>
+      )}
       {pendingImport && (
         <ImportDialog
           fileName={fileName(pendingImport.path)}
@@ -414,6 +582,23 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
           onConfirm={() => applyImport(pendingImport)}
           onCancel={() => setPendingImport(null)}
         />
+      )}
+      {pendingFolder && (
+        <ConfirmDialog
+          title="Use this folder for collections?"
+          confirmLabel="Use this folder"
+          onConfirm={connectFolder}
+          onCancel={() => setPendingFolder(null)}
+        >
+          <p className="modal-file" title={pendingFolder}>
+            {pendingFolder}
+          </p>
+          <p className="hint">
+            It already has files and isn&apos;t a Hexman collections folder yet. Hexman adds its own
+            files next to them and never deletes files it didn&apos;t create. An empty folder is
+            usually the better choice.
+          </p>
+        </ConfirmDialog>
       )}
       {notice && (
         <div className={`notice notice-${notice.kind}`} role="status">

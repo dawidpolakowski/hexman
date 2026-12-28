@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest'
+import quickstart from '../../../examples/quickstart.json'
 import type { StorageLike } from './model'
 import { KEYS, createFolder, createRequest, toSaved } from './model'
 import { createStep, createSuite } from './suite'
 import type { Workspace } from './workspace'
 import {
   BACKUP_KEY,
+  MIGRATIONS,
   SCHEMA_KEY,
   SCHEMA_VERSION,
   importSummary,
@@ -13,7 +15,8 @@ import {
   migrateStorage,
   parseWorkspace,
   rawSnapshot,
-  serializeWorkspace
+  serializeWorkspace,
+  syncById
 } from './workspace'
 
 function memoryStorage(initial: Record<string, string> = {}): StorageLike & {
@@ -35,7 +38,11 @@ const saved = (over: Parameters<typeof createRequest>[0] = []): ReturnType<typeo
 describe('schema migrations', () => {
   it('stamps a fresh profile with the current schema', () => {
     const storage = memoryStorage()
-    expect(migrateStorage(storage)).toEqual({ status: 'current', from: 1, to: 1 })
+    expect(migrateStorage(storage)).toEqual({
+      status: 'current',
+      from: SCHEMA_VERSION,
+      to: SCHEMA_VERSION
+    })
     expect(storage.data[SCHEMA_KEY]).toBe(String(SCHEMA_VERSION))
     expect(storage.data[BACKUP_KEY]).toBeUndefined()
   })
@@ -78,6 +85,13 @@ describe('schema migrations', () => {
     let ran = false
     expect(() => migrateStorage(failing, { 2: () => (ran = true) }, 2)).toThrow(/Could not back up/)
     expect(ran).toBe(false)
+  })
+
+  it('schema 2: gives existing suite steps an empty extractor list', () => {
+    const v1 = [{ id: 's', name: 'S', steps: [{ id: 'a', requestId: 'r', status: '2xx' }] }]
+    const storage = memoryStorage({ [KEYS.suites]: JSON.stringify(v1) })
+    expect(migrateStorage(storage, MIGRATIONS, 2).status).toBe('migrated')
+    expect(JSON.parse(storage.data[KEYS.suites])[0].steps[0].extract).toEqual([])
   })
 
   it('leaves data from a newer Hexman untouched', () => {
@@ -165,6 +179,24 @@ describe('workspace export / import', () => {
     ).toEqual([{ id: 'a', name: 'A2' }, b, { id: 'c', name: 'C' }])
   })
 
+  it('mirrors a list without keeping missing items, preserving the current order', () => {
+    const current = [
+      { id: 'a', v: 1 },
+      { id: 'b', v: 1 },
+      { id: 'c', v: 1 }
+    ]
+    const incoming = [
+      { id: 'd', v: 2 },
+      { id: 'c', v: 2 },
+      { id: 'a', v: 2 }
+    ]
+    expect(syncById(current, incoming, false)).toEqual([
+      { id: 'a', v: 2 },
+      { id: 'c', v: 2 },
+      { id: 'd', v: 2 }
+    ])
+  })
+
   it('summarizes how many items an import adds and replaces', () => {
     const other = saved([request as never])
     const incoming: Workspace = { ...ws, requests: [request, other], suites: [] }
@@ -175,5 +207,20 @@ describe('workspace export / import', () => {
       { label: 'Suites', total: 0, replacing: 0 },
       { label: 'Environments', total: 1, replacing: 0 }
     ])
+  })
+})
+
+it('imports the quickstart suite and links it to the local demo request', () => {
+  const ws = parseWorkspace(JSON.stringify(quickstart))
+  expect(ws.environments).toEqual([])
+  expect(ws.requests[0]).toMatchObject({
+    url: 'http://127.0.0.1:4010/health',
+    method: 'GET',
+    folderId: ws.folders[0].id
+  })
+  expect(ws.suites[0].steps[0]).toMatchObject({
+    requestId: ws.requests[0].id,
+    status: '200',
+    contains: 'healthy'
   })
 })

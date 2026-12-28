@@ -140,3 +140,10 @@ out
 .eslintcache
 *.log*
 .DS_Store
+
+# Local configuration and Hexman user data
+.env
+.env.*
+!.env.example
+hexman-backup*.json
+hexman-workspace-*.json

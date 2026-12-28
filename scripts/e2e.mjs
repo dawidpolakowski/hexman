@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // End-to-end test + README screenshots.
 // Launches the built app on a throwaway profile against a local demo API, drives it over the
-// Chrome DevTools Protocol, checks the core flows and writes docs/screenshot*.png.
+// Chrome DevTools Protocol, checks the core flows and optionally updates docs/screenshot*.png with --screenshots.
 // Run with `npm run test:e2e` (builds first).
-import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { promisify } from 'node:util'
+import { execFile, spawn } from 'node:child_process'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -61,6 +70,8 @@ function demoApi(req, res) {
       return json(201, { id: 43, ...JSON.parse(body || '{}'), createdAt: '2026-10-22T20:15:00Z' })
     }
     if (route === 'POST /api/login') return json(200, { token: 'demo-token', expiresIn: 3600 })
+    if (route === 'POST /users') return json(201, { id: 42, ...JSON.parse(body) })
+    if (route === 'GET /users/42') return json(200, { id: 42, name: 'Ada Lovelace' })
     if (route === 'GET /health') return json(200, { status: 'ok' })
     if (route === 'GET /slow') return setTimeout(() => json(200, { status: 'late' }), 3000)
     if (route === 'POST /graphql') {
@@ -265,14 +276,15 @@ try {
       label
     )
   }
-  const viewport = (height) =>
+  const viewport = (height, width = 1360) =>
     cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1360,
+      width,
       height,
       deviceScaleFactor: 2,
       mobile: false
     })
   const shot = async (file, { height = 840, blur = true } = {}) => {
+    if (!process.argv.includes('--screenshots')) return
     if (blur) await evaluate(`document.activeElement?.blur()`)
     if (height !== 840) await viewport(height)
     await sleep(350)
@@ -283,6 +295,8 @@ try {
     console.log(`  📸 docs/${file}`)
   }
 
+  // Keep keyboard input on the test window even if another app gains focus.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await viewport(840)
 
   console.log('Hexman e2e')
@@ -297,14 +311,72 @@ try {
     'header shows the "From testers to testers" tagline'
   )
   assert(
-    (await evaluate(`localStorage.getItem('hexman.schema')`)) === '1',
+    (await evaluate(`localStorage.getItem('hexman.schema')`)) === '2',
     'a fresh profile is stamped with the current data schema'
   )
   assert(
     (await evaluate(
       `typeof require === 'undefined' && typeof process === 'undefined' && !('electron' in window) && Object.keys(window.api).sort().join()`
-    )) === 'cancelRequest,openFile,saveFile,sendRequest',
+    )) ===
+      'aiSession,cancelRequest,chooseCollectionsFolder,connectCollections,disconnectCollections,getCollectionsRoot,onProposal,openFile,readCollections,saveFile,sendRequest,writeCollections',
     'the renderer is sandboxed and sees only the narrow window.api'
+  )
+
+  const focusButton = q('.focus-toggle')
+  const themeButton = q('.theme-toggle')
+  const toggleFocus = () =>
+    evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'F', ctrlKey: true, shiftKey: true, cancelable: true
+  }))`)
+  const fitsWindow = async (name) => {
+    await viewport(560, 900)
+    assert(
+      await evaluate(`['.topbar','.workspace','.sidebar'].every(selector => {
+      const el = document.querySelector(selector)
+      return el.scrollWidth <= el.clientWidth
+    })`),
+      `${name} fits a 900px window without horizontal scrolling`
+    )
+    await viewport(840)
+  }
+  await typeInto(q('.url-input'), API + '/health')
+  await click(q('.tile-close'))
+  await waitFor(q('dialog[open]'), 'delete confirmation')
+  assert(
+    await evaluate(`document.activeElement.textContent === 'Cancel'`),
+    'delete defaults to Cancel'
+  )
+  await toggleFocus()
+  assert(
+    await evaluate(`${focusButton}.getAttribute('aria-pressed') === 'false'`),
+    'the dialog blocks workspace shortcuts'
+  )
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27
+  })
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27
+  })
+  await waitFor(`!${q('dialog')}`, 'cancel deletion')
+  assert(
+    await evaluate(`${q('.url-input')}.value === '${API}/health'`),
+    'Escape preserves the draft'
+  )
+  await click(q('.tile-close'))
+  await click(byText('dialog button', 'Delete'))
+  await waitFor(`${q('.url-input')}.value === ''`, 'empty draft')
+  assert((await requestTiles()).length === 1, 'deleting the last request creates a fresh draft')
+  await click(themeButton)
+  await toggleFocus()
+  await waitFor(
+    `localStorage.getItem('hexman.light.v1') === 'true' && localStorage.getItem('hexman.focus.v1') === 'true'`,
+    'local view preferences'
   )
 
   /* --- seed a workspace --- */
@@ -397,6 +469,15 @@ try {
     `document.querySelectorAll('nav[aria-label="Requests"] .tile').length === ${seedRequests.length}`,
     'restored workspace'
   )
+  assert(
+    await evaluate(`getComputedStyle(document.documentElement).colorScheme === 'light' &&
+    !${q('.sidebar')}.getClientRects().length && ${q('.env-picker select')}.value === 'env-local'`),
+    'light theme and focus persist, with the active environment still available'
+  )
+  await click(focusButton)
+  await click(themeButton)
+  await waitFor(`${q('.sidebar')}.getClientRects().length`, 'return to full navigation')
+  await fitsWindow('Request editor')
   let tiles = await requestTiles()
   assert(
     tiles.every((t) => t.saved) &&
@@ -561,7 +642,7 @@ try {
       replace: true
     }
   )
-  await click(q('.check-row input'))
+  await click(q('.settings-editor .check-row input'))
   let settings = JSON.parse(await evaluate(`localStorage.getItem('hexman.settings.v1')`))
   assert(
     settings.timeoutMs === 1000 &&
@@ -583,7 +664,7 @@ try {
       replace: true
     }
   )
-  await click(q('.check-row input'))
+  await click(q('.settings-editor .check-row input'))
   settings = JSON.parse(await evaluate(`localStorage.getItem('hexman.settings.v1')`))
   assert(settings.timeoutMs === 30000 && settings.verifyTls === true, 'settings can be put back')
 
@@ -604,6 +685,17 @@ try {
   await typeInto(q('.step:nth-child(1) .assert-wide input'), 'Ada')
   await typeInto(q('.step:nth-child(2) .assert input'), '201', { replace: true })
   await typeInto(q('.step:nth-child(1) .assert:nth-of-type(2) input'), '1000')
+  // extractors: a header on step 1, JSON on steps 2 and 4
+  const addExtractor = async (step, variable, source, expr) => {
+    await click(q(`.step:nth-child(${step}) .add-extract`))
+    const row = `[...document.querySelectorAll('.step:nth-child(${step}) .extractor')].at(-1)`
+    await typeInto(`${row}.querySelector('.extract-var')`, variable)
+    await choose(`${row}.querySelector('select')`, source)
+    await typeInto(`${row}.querySelector('.extract-expr')`, expr)
+  }
+  await addExtractor(1, 'requestId', 'header', 'X-Request-ID')
+  await addExtractor(2, 'userId', 'json', '$.id')
+  await addExtractor(4, 'token', 'json', '$.token')
   assert(
     (await textOf(q('.tg-total'))) === '= 160 samples',
     'thread group plans threads × loops × steps'
@@ -616,6 +708,18 @@ try {
     `[...document.querySelectorAll('.failure-why')].map(e => e.textContent)`
   )
   assert(total[1] === '160', 'suite runs every sample (4 threads × 10 loops × 4 steps)')
+  const extractedRows = await evaluate(
+    `[...document.querySelectorAll('.extracted-row')].map(r => r.querySelector('.extracted-name').textContent + '=' + r.querySelector('.extracted-value').textContent)`
+  )
+  assert(
+    extractedRows.join() === '{{requestId}}=req_7f3a9c1e2b,{{userId}}=43,{{token}}=demo-token',
+    'extractors save header and JSON values as variables, shown in the report'
+  )
+  const storedSuite = JSON.parse(await evaluate(`localStorage.getItem('hexman.suites.v1')`))[0]
+  assert(
+    storedSuite.steps[3].extract[0].variable === 'token',
+    'extractors are saved with the suite'
+  )
   assert(
     reasons.length > 0 &&
       reasons.every((r) => r === 'Status 429, expected 2xx · Body does not contain "Ada"'),
@@ -625,7 +729,24 @@ try {
     (await textOf(q('.report-head .chip'))) === 'Failed',
     'a suite with failed samples is marked Failed'
   )
-  await shot('screenshot-suite.png', { height: 1200 })
+  await fitsWindow('Suite report')
+  await shot('screenshot-suite.png', { height: 1480 })
+
+  // A new environment selection must not redirect later threads of an active run.
+  await typeInto(numField('Threads'), '2', { replace: true })
+  await typeInto(numField('Loops'), '1', { replace: true })
+  await typeInto(numField('Ramp-up (s)'), '2', { replace: true })
+  await click(q('.btn-run'))
+  await waitFor(q('.btn-stop'), 'suite running')
+  await choose(q('.env-picker select'), '')
+  await waitFor(`!${q('.btn-stop')}`, 'suite done')
+  assert(
+    await evaluate(`${q('.summary caption')}.textContent.includes('Local') &&
+    !${q('.report')}.textContent.includes('Undefined variable') &&
+    ${q('.summary .total')}.children[1].textContent === '8'`),
+    'later threads use the original environment'
+  )
+  await choose(q('.env-picker select'), 'env-local')
 
   /* --- screenshots of the request views --- */
   await click(tile('Create user'))
@@ -640,6 +761,228 @@ try {
     if ((await evaluate(statusChip)).startsWith('200')) break
   }
   await shot('screenshot.png')
+  await click(themeButton)
+  await click(focusButton)
+  await shot('screenshot-focus.png')
+  assert(
+    await evaluate(`${q('.code-block')}.textContent.includes('Ada Lovelace')`),
+    'changing theme and focus preserves the response'
+  )
+  await click(focusButton)
+  await click(themeButton)
+
+  /* --- request sheet and the local MCP endpoint --- */
+  await click(q('.sheet-nav'))
+  const editor = q('.sheet-source textarea')
+  const initialSheet = await evaluate(`${editor}.value`)
+  await typeInto(editor, initialSheet.replace('http://127.0.0.1:4010', API), { replace: true })
+  await click(q('.sheet-run'))
+  await waitFor(`document.querySelectorAll('.sheet-passed').length===3`, 'three sheet results')
+  await click(q('.sheet-row:last-of-type .sheet-row-head'))
+  assert(
+    (await textOf(q('.sheet-row pre'))).includes('Ada Lovelace'),
+    'request sheet passes a captured ID and checks a JSON value'
+  )
+  await fitsWindow('Request sheet')
+  await shot('screenshot-sheet.png')
+  const sheetPath = join(profile, 'flow.http')
+  await stubDialog('save', sheetPath)
+  await click(byText('.sheet-actions button', 'Save as'))
+  await waitFor(`${q('.sheet-message')}?.textContent==='Saved'`, 'save .http file')
+  assert(
+    readFileSync(sheetPath, 'utf8').includes('### Create a test user'),
+    'save writes plain HTTP source'
+  )
+
+  const cli = async (...args) => {
+    try {
+      const { stdout } = await promisify(execFile)(process.execPath, [
+        join(root, 'out/main/cli.js'),
+        ...args
+      ])
+      return { code: 0, ...JSON.parse(stdout) }
+    } catch (error) {
+      return { code: error.code, ...JSON.parse(error.stdout || error.stderr) }
+    }
+  }
+  const check = await cli(sheetPath, '--check')
+  assert(check.code === 0 && check.requests === 3, 'CLI preflights the saved sheet')
+  const run = await cli(sheetPath)
+  assert(
+    run.code === 0 && run.passed && run.results.map((r) => r.status).join() === '200,201,200',
+    'CLI executes the desktop file in order'
+  )
+  const negative = join(profile, 'negative.http')
+  const envFile = join(profile, '.env')
+  const report = join(profile, 'results.xml')
+  writeFileSync(
+    negative,
+    '### Private title\n# @expect 400\nGET {{host}}/health\n### Later\nGET {{host}}/health'
+  )
+  writeFileSync(envFile, 'host=' + API)
+  const invalid = await cli(negative)
+  assert(
+    invalid.code === 2 && invalid.error.includes('Line 3'),
+    'CLI flags the missing environment before execution'
+  )
+  const failure = await cli(negative, '--env-file', envFile, '--junit', report)
+  const xml = readFileSync(report, 'utf8')
+  assert(
+    failure.code === 1 &&
+      failure.results.length === 1 &&
+      !failure.results[0].passed &&
+      xml.includes('failures="1"') &&
+      xml.includes('<skipped/>') &&
+      xml.includes('Line 3 GET') &&
+      !xml.includes('Private title') &&
+      !xml.includes(API),
+    'CLI records failures and skipped steps in JUnit without private text'
+  )
+  const existing = await cli(sheetPath, '--junit', report)
+  assert(
+    existing.code === 2 && readFileSync(report, 'utf8') === xml,
+    'the CLI preserves an existing report'
+  )
+  const continued = await cli(negative, '--env-file', envFile, '--continue')
+  assert(
+    continued.code === 1 && continued.results[1].passed,
+    'CLI can continue after a failed expectation'
+  )
+
+  const aiButton = (label) => byText('.ai-link button', label)
+  await click(aiButton('Start local MCP'))
+  await waitFor(aiButton('Copy URL'), 'MCP link')
+  // Intercept native writes in the disposable process. Never touch the user's clipboard.
+  const mainValue = async (expression) => {
+    const { result, exceptionDetails } = await main.send('Runtime.evaluate', {
+      includeCommandLineAPI: true,
+      returnByValue: true,
+      expression
+    })
+    if (exceptionDetails) throw new Error('Cannot stub the clipboard')
+    return result.value
+  }
+  await mainValue(
+    "require('electron').clipboard.writeText = value => {globalThis.testCopy = value}; true"
+  )
+  const copySetting = async (label) => {
+    await click(aiButton(label === 'URL' ? 'Copy URL' : 'Copy token'))
+    await waitFor(
+      `${q('.ai-link [role=status]')}.textContent === '${label} copied'`,
+      'copy ' + label
+    )
+    return mainValue('globalThis.testCopy')
+  }
+  const link = { url: await copySetting('URL'), token: await copySetting('Token') }
+  assert(
+    link.url.startsWith('http://127.0.0.1:') && link.token.length === 64,
+    'the two copy buttons expose session settings to the local user'
+  )
+  const rpc = async (method, params, headers = {}) =>
+    fetch(link.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: 'Bearer ' + link.token,
+        ...headers
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+    })
+  const readRpc = async (response) => {
+    const text = await response.text()
+    const data = text.split('\n').find((line) => line.startsWith('data:'))
+    return JSON.parse(data ? data.slice(5) : text).result
+  }
+  const tool = async (name, args = {}) =>
+    readRpc(await rpc('tools/call', { name, arguments: args }))
+  assert(
+    (await rpc('tools/list', {}, { Authorization: '' })).status === 401,
+    'the MCP link requires the session token'
+  )
+  assert(
+    (await rpc('tools/list', {}, { Origin: 'https://example.org' })).status === 403,
+    'browser origins cannot call the MCP tools'
+  )
+  const init = await readRpc(
+    await rpc('initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'hexman-test', version: '1' }
+    })
+  )
+  assert(init.serverInfo.name === 'hexman', 'a local MCP client can initialize')
+  const tools = await readRpc(await rpc('tools/list', {}))
+  assert(
+    tools.tools
+      .map((t) => t.name)
+      .sort()
+      .join() === 'propose_sheet,read_summary,sheet_guide,validate_sheet',
+    'MCP exposes only the four sheet tools'
+  )
+  const source =
+    '### AI draft\n# @expect 200\nGET {{baseUrl}}/health\nX-Demo: synthetic-private-marker'
+  assert(
+    (await tool('validate_sheet', { source: '### Empty' })).isError,
+    'the AI can detect malformed request sheets'
+  )
+  await tool('propose_sheet', { source })
+  await waitFor(aiButton('Review proposal'), 'AI proposal badge')
+  assert(
+    (await evaluate(`${editor}.value`)) !== source,
+    'a proposal leaves the editor untouched until review'
+  )
+  await click(aiButton('Review proposal'))
+  await click(byText('dialog button', 'Use sheet'))
+  await waitFor(`${editor}.value===${JSON.stringify(source)}`, 'accepted sheet')
+  assert(!(await evaluate(`!!${q('.sheet-passed')}`)), 'accepting does not run a proposal')
+  await click(q('.sheet-run'))
+  await waitFor(q('.sheet-passed'), 'proposal run')
+  const getSummary = async () => JSON.parse((await tool('read_summary')).content[0].text)
+  assert((await getSummary()).summary === null, 'sheet results stay private until shared')
+  await click(aiButton('Share summary'))
+  await waitFor(`${q('.ai-link [role=status]')}.textContent==='Summary shared'`, 'share results')
+  const { summary: shared } = await getSummary()
+  assert(
+    shared.length === 1 &&
+      shared[0].status === 200 &&
+      Object.keys(shared[0]).sort().join() === 'line,ms,passed,status',
+    'AI receives only the approved result fields'
+  )
+  await click(aiButton('Disconnect'))
+  await waitFor(aiButton('Start local MCP'), 'MCP off')
+  assert(
+    await rpc('tools/list', {}).then(
+      () => false,
+      () => true
+    ),
+    'disconnect closes the local endpoint'
+  )
+  await stubDialog('open', sheetPath)
+  await click(byText('.sheet-actions button', 'Open'))
+  await click(byText('dialog button', 'Choose file'))
+  await waitFor(`${editor}.value.includes('### Create a test user')`, 'reopened HTTP file')
+  assert(
+    (await evaluate(`${editor}.value`)) === readFileSync(sheetPath, 'utf8'),
+    'opening restores the exact saved sheet'
+  )
+  await typeInto(
+    editor,
+    '### Delay\nGET {{baseUrl}}/slow\n### Never send\nGET {{baseUrl}}/health',
+    { replace: true }
+  )
+  await click(q('.sheet-run'))
+  await waitFor(q('.sheet .btn-stop'), 'sheet stop button')
+  await click(q('.sheet .btn-stop'))
+  await waitFor(
+    `${q('.sheet-results [role=status]')}.textContent.includes('Stopped')`,
+    'cancel sheet'
+  )
+  assert(
+    !(await evaluate(`!!${q('.sheet-passed')}`)),
+    'stop cancels the current request and skips later steps'
+  )
+  await click(tile('Get user'))
 
   /* --- export / import --- */
   const exported = join(profile, 'exported.json')
@@ -700,6 +1043,74 @@ try {
     'imported requests are saved to disk right away'
   )
 
+  /* --- collections folder --- */
+  const folder = join(profile, 'collections')
+  mkdirSync(folder)
+  const waitForFile = async (rel, present = true) => {
+    for (const end = Date.now() + 10_000; Date.now() < end;) {
+      if (existsSync(join(folder, rel)) === present) return
+      await sleep(100)
+    }
+    throw new Error(`Timed out waiting for ${rel} to be ${present ? 'written' : 'removed'}`)
+  }
+  await stubDialog('open', folder)
+  await click(byText('.sidebar-foot .mini-btn', 'Settings'))
+  await waitFor(q('.settings-editor'), 'settings view')
+  await click(byText('.folder-row .btn', 'Choose folder…'))
+  await waitFor(`${q('.notice-ok')}?.textContent.includes('Connected to')`, 'connect notice')
+  await waitFor(`${q('.folder-path')}?.textContent.endsWith('collections')`, 'connected path')
+  await waitForFile('Users/Get user.request.json')
+  await waitForFile('_environments/Local.env.json')
+  const missing = [
+    'hexman-collections.json',
+    'Users/collection.json',
+    'Shared/Ping.request.json',
+    'Monitoring/Health (shared).request.json',
+    'Viewer.request.json',
+    '_suites/Smoke_ users API.suite.json',
+    '_environments/Local.env.json'
+  ].filter((rel) => !existsSync(join(folder, rel)))
+  assert(
+    missing.length === 0,
+    `connecting a folder writes one directory per collection and one file per item${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`
+  )
+
+  cpSync(join(folder, 'Users'), join(folder, 'Users (team copy)'), { recursive: true })
+  writeFileSync(
+    join(folder, 'Auth', 'Refresh token.request.json'),
+    JSON.stringify({ method: 'POST', url: '{{baseUrl}}/api/refresh' })
+  )
+  await evaluate(`window.dispatchEvent(new Event('focus'))`)
+  await waitFor(`${tile('Refresh token')}`, 'hand-made request to appear')
+  tiles = await requestTiles()
+  assert(
+    tiles.filter((t) => t.folder === 'Users (team copy)').length === 3 &&
+      tiles.filter((t) => t.folder === 'Users').length === 3 &&
+      tiles.find((t) => t.name === 'Refresh token').folder === 'Auth',
+    'a collection copied into the folder, and a hand-made file, show up when the window regains focus'
+  )
+  const copyId = () =>
+    JSON.parse(readFileSync(join(folder, 'Users (team copy)', 'Get user.request.json'), 'utf8')).id
+  for (const end = Date.now() + 5000; copyId() === 'seed-0' && Date.now() < end;) await sleep(100)
+  assert(copyId().startsWith('seed-0~'), 'the copy gets its own ids, written back to its files')
+
+  await click(tile('Ping'))
+  await waitFor(`${q('.name-input')}?.value === 'Ping'`, 'Ping editor')
+  await typeInto(q('.name-input'), 'Ping v2', { replace: true })
+  await waitFor(
+    `${q('.name-input')}.value === 'Ping v2' && !${q('.btn-save')}.disabled`,
+    'renamed draft'
+  )
+  await click(q('.btn-save'))
+  await waitForFile('Shared/Ping v2.request.json')
+  await waitForFile('Shared/Ping.request.json', false)
+  assert(true, 'renaming and saving a request renames its file')
+
+  rmSync(join(folder, 'Auth', 'Refresh token.request.json'))
+  await evaluate(`window.dispatchEvent(new Event('focus'))`)
+  await waitFor(`!${tile('Refresh token')}`, 'deleted file to disappear')
+  assert(true, 'a file deleted outside Hexman disappears from the sidebar')
+
   console.log(`\n${passed} checks passed`)
 } catch (err) {
   console.error(`\n✗ ${err.message}`)
@@ -716,7 +1127,9 @@ try {
   cdp?.close()
   main?.close()
   app.kill()
+  const forceExit = setTimeout(() => app.kill('SIGKILL'), 5000)
   await exited
+  clearTimeout(forceExit)
   api.close()
   rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }

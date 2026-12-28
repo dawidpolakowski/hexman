@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
+export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
+
 export interface HttpRequestInput {
   method: string
   url: string
   headers: Record<string, string>
   body?: string
+  /** 'manual' returns a 3xx response as it is; by default redirects are followed. */
+  redirect?: 'manual'
 }
 
 export interface HttpResponseOutput {
@@ -46,4 +50,17 @@ export interface SendOptions {
   /** Lets the request be canceled with cancelRequest(id) while it runs. */
   id?: string
   network?: Partial<NetworkSettings>
+}
+
+export function statusMatches(expected: string, status: number): boolean {
+  const checks = expected.split(',').map((raw) => {
+    const part = raw.trim()
+    const family = /^([1-5])xx$/i.exec(part)
+    if (family) return (s: number): boolean => Math.floor(s / 100) === Number(family[1])
+    const range = /^(\d{3})\s*-\s*(\d{3})$/.exec(part)
+    if (range) return (s: number): boolean => s >= Number(range[1]) && s <= Number(range[2])
+    if (/^\d{3}$/.test(part)) return (s: number): boolean => s === Number(part)
+    throw new Error(`Invalid expected status "${part}"`)
+  })
+  return checks.some((check) => check(status))
 }

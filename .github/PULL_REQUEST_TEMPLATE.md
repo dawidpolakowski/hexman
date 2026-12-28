@@ -1,13 +1,18 @@
 ## Summary
 
-<!-- What does this PR change, and why? -->
+<!-- Describe the problem, the user-visible change and any migration or compatibility impact. -->
+
+## Verification
+
+<!-- List commands run, results, OS and any untested platforms. Include sanitized screenshots for UI changes. -->
 
 ## Related issue
 
-<!-- Closes #... -->
+<!-- Link a related issue if available. -->
 
 ## Checklist
 
-- [ ] I've read [CONTRIBUTING.md](../CONTRIBUTING.md)
-- [ ] My changes are focused and don't include unrelated modifications
-- [ ] New source files include an SPDX license header where applicable
+- [ ] I read [CONTRIBUTING.md](../CONTRIBUTING.md) and reviewed the final diff.
+- [ ] I included relevant tests and documentation.
+- [ ] New source files have Apache-2.0 SPDX headers.
+- [ ] Examples, logs and screenshots contain only synthetic data.
