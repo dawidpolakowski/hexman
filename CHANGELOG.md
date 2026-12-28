@@ -6,6 +6,10 @@ All notable changes to Hexman. Versions follow [semantic versioning](https://sem
 
 ### Added
 
+- A request sheet with shared headers, sequential execution, JSON assertions, captures and per-step results.
+- A command-line runner with preflight validation, JSON output and optional JUnit XML reports.
+- An opt-in local MCP endpoint for reviewed AI proposals and manually shared summaries.
+- A static project site, a three-step local example and a QA roadmap.
 - Light and dark themes, a persistent Focus mode, keyboard controls and confirmation before deleting workspace items.
 - Silver rune icons for macOS, Windows and Linux, a local demo workspace and contributor guides.
 

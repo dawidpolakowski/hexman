@@ -1,0 +1,197 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hexman · API testing for testers</title>
+    <meta
+      name="description"
+      content="Test REST and GraphQL APIs locally. Chain HTTP requests in one file, check JSON responses and run the same tests in CI with Hexman."
+    />
+    <link rel="icon" href="rune.png" />
+    <link rel="stylesheet" href="site.css" />
+    <script src="site.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <nav aria-label="Main">
+        <a class="brand" href="#"><img src="rune.png" width="39" height="39" alt="" />Hexman</a>
+        <a href="#flow">How it works</a>
+        <a href="#start">Quick start</a>
+        <a href="https://github.com/dawidpolakowski/hexman/blob/develop/ROADMAP.md">Roadmap</a>
+        <a class="repo" href="https://github.com/dawidpolakowski/hexman/tree/develop">GitHub ↗</a>
+      </nav>
+    </header>
+    <main id="main">
+      <section class="intro">
+        <p class="eyebrow">From testers to testers</p>
+        <h1>One file. <em>One API flow.</em></h1>
+        <p class="lead">
+          Hexman is an open-source desktop client for REST and GraphQL. Chain requests, check
+          responses and run the same HTTP file in CI.
+        </p>
+        <div class="links">
+          <a class="cta" href="#start">Run the demo <span aria-hidden="true">↓</span></a>
+          <a href="https://github.com/dawidpolakowski/hexman/blob/develop/examples/quickstart.http"
+            >View .http example ↗</a
+          >
+        </div>
+      </section>
+      <section class="gallery" aria-label="Inside Hexman">
+        <div class="switch" role="group" aria-label="Choose a screenshot" hidden>
+          <button aria-pressed="true" data-view="sheet">Request sheet</button>
+          <button aria-pressed="false" data-view="editor">Request editor</button>
+          <button aria-pressed="false" data-view="report">Suite report</button>
+          <button aria-pressed="false" data-view="focus">Focus mode</button>
+        </div>
+        <figure>
+          <a id="full" href="screenshot-sheet.png"
+            ><img
+              id="preview"
+              src="screenshot-sheet.png"
+              width="1360"
+              height="840"
+              alt="Three requests in one sheet with their individual status codes and the final JSON response."
+          /></a>
+          <figcaption aria-live="polite">
+            Run all three requests in order. Expand any result to inspect the response.
+          </figcaption>
+        </figure>
+      </section>
+      <section id="flow" class="split">
+        <div>
+          <p class="eyebrow">Inside quickstart.http</p>
+          <h2>Follow a user ID through a test.</h2>
+          <p>
+            Set the base address and shared headers once. Separate requests with
+            <code>###</code> and select <strong>Run all</strong> in the request sheet.
+          </p>
+          <ol class="steps">
+            <li>
+              <strong>Check the service</strong>
+              <p>
+                Expect HTTP 200 from the health endpoint. By default a failed step stops the run.
+              </p>
+            </li>
+            <li>
+              <strong>Create a test user</strong>
+              <p>Expect 201 and save the returned ID in <code>userId</code> for this run.</p>
+            </li>
+            <li>
+              <strong>Read the user back</strong>
+              <p>
+                Use the captured ID in the URL. Check that the JSON name matches the one you sent.
+              </p>
+            </li>
+          </ol>
+        </div>
+        <div class="code">
+          <div class="label">quickstart.http<button class="copy" hidden>Copy</button></div>
+          <pre tabindex="0"><code><b>@base</b> = http://127.0.0.1:4010
+Accept: application/json
+
+<i>### Check service health</i>
+<b># @expect</b> 200
+<strong>GET</strong> {{base}}/health
+
+<i>### Create a test user</i>
+<b># @expect</b> 201
+<b># @capture</b> userId = $.id
+<strong>POST</strong> {{base}}/users
+Content-Type: application/json
+
+{
+  "name": "Ada Lovelace"
+}
+
+<i>### Read the new user</i>
+<b># @expect</b> 200
+<b># @assert</b> $.name = Ada Lovelace
+<strong>GET</strong> {{base}}/users/{{userId}}</code></pre>
+        </div>
+      </section>
+      <section id="start" class="split">
+        <div>
+          <p class="eyebrow">Quick start</p>
+          <h2>Try it on localhost.</h2>
+          <p>
+            With Git and Node.js 24 installed, start the demo API in one terminal. It uses port 4010
+            and keeps the test user in memory.
+          </p>
+          <p>
+            Open another terminal in the cloned directory and run <code>npm run dev</code>. Choose
+            <strong>Request sheet</strong> and click <strong>Run all</strong>. Expect three passes.
+          </p>
+          <p>
+            For CI, build once and run the same file from the command line. The JSON summary
+            includes source lines and timings. A failed test exits with code 1.
+          </p>
+          <a
+            class="text-link"
+            href="https://github.com/dawidpolakowski/hexman/blob/develop/README.md"
+            >Read the guide ↗</a
+          >
+        </div>
+        <div>
+          <div class="code">
+            <div class="label">01 / Local API<button class="copy" hidden>Copy</button></div>
+            <pre
+              tabindex="0"
+            ><code>git clone -b develop https://github.com/dawidpolakowski/hexman.git
+cd hexman
+npm ci
+npm run demo</code></pre>
+          </div>
+          <div class="code">
+            <div class="label">
+              02 / Desktop · from hexman<button class="copy" hidden>Copy</button>
+            </div>
+            <pre tabindex="0"><code>npm run dev</code></pre>
+          </div>
+          <div class="code">
+            <div class="label">03 / CLI · from hexman<button class="copy" hidden>Copy</button></div>
+            <pre tabindex="0"><code>npm run build
+npm run --silent sheet -- examples/quickstart.http</code></pre>
+          </div>
+        </div>
+      </section>
+      <section class="split more">
+        <div>
+          <p class="eyebrow">AI link</p>
+          <h2>Review before you run.</h2>
+          <p>
+            Connect a trusted local MCP client to propose a sheet. Check each destination and
+            variable, then decide when to send. Share only line numbers, status codes, pass flags
+            and timings if you choose.
+          </p>
+          <a
+            class="text-link"
+            href="https://github.com/dawidpolakowski/hexman/blob/develop/CHATGPT.md"
+            >Connect an assistant ↗</a
+          >
+        </div>
+        <div>
+          <p class="eyebrow">Open source</p>
+          <h2>Bring a test case.</h2>
+          <p>
+            Which test is hard to reproduce on a teammate’s machine? Share a sanitized example and
+            the result you expected. Help shape imports, assertions and reports.
+          </p>
+          <a
+            class="text-link"
+            href="https://github.com/dawidpolakowski/hexman/blob/develop/CONTRIBUTING.md"
+            >Contribute to Hexman ↗</a
+          >
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span>Hexman</span>
+      <a href="https://github.com/dawidpolakowski/hexman/blob/develop/LICENSE">Apache 2.0</a>
+      <a href="https://github.com/dawidpolakowski/hexman/blob/develop/SECURITY.md">Security</a>
+      <a href="https://github.com/dawidpolakowski/hexman/issues">Issues ↗</a>
+    </footer>
+  </body>
+</html>

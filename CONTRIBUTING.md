@@ -29,6 +29,12 @@ The [architecture guide](docs/architecture.md) maps requests, suite runs and per
 - Test UI changes in both themes, with the keyboard and at the minimum window size. Describe any checks you could not run.
 - Use synthetic data in examples, screenshots and bug reports. Review [CHATGPT.md](CHATGPT.md) if using an AI assistant. Review generated changes and confirm you can contribute them under the project license.
 
+## Project site
+
+Open [docs/index.html](docs/index.html) directly in a browser. The page uses relative assets and needs no build. Keep the rendered HTTP example in sync with [quickstart.http](examples/quickstart.http). Verify the gallery, keyboard controls and mobile layout. Use synthetic data for screenshots.
+
+A repository administrator can select **Settings → Pages → Deploy from a branch → develop → /docs → Save** once. The site then follows the development branch. Review all files in `docs/` as public content. See [GitHub Pages configuration](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+
 ## Reporting bugs
 
 Open a [GitHub Issue](https://github.com/dawidpolakowski/hexman/issues) using the bug report template. Include:

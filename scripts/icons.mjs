@@ -19,6 +19,7 @@ try {
   execFileSync('iconutil', ['-c', 'icns', iconset, '-o', 'build/icon.icns'])
   resize(512, 'resources/icon.png')
   resize(96, 'src/renderer/src/assets/rune.png')
+  resize(96, 'docs/rune.png')
 
   // ICO directory with one PNG payload per size. A zero width encodes 256.
   const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]

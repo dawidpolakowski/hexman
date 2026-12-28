@@ -7,6 +7,12 @@
 3. `src/main/index.ts` checks the sender. `src/main/http.ts` sends HTTP or HTTPS using undici, manages cancellation and returns timing, size and response data. The displayed body is capped at two million characters after download.
 4. `ResponseView.tsx` formats JSON and renders response text. Unrelated editor changes reuse the last rendered response.
 
+## Request sheets and AI
+
+`src/shared/sheet.ts` parses the file. `sheetRunner.ts` preflights every step, copies the starting variables, runs requests sequentially and checks responses. The desktop injects an IPC sender and the CLI injects the same HTTP implementation directly. Both use the same status, JSON path and substitution helpers. The CLI is built alongside the main process in `out/main/cli.js`. Tests exercise the actual CLI against a sheet saved by Electron.
+
+`src/main/ai.ts` is loaded on demand. It binds an authenticated HTTP endpoint to loopback on a random port. The main process checks Host, path, Origin and bearer token before dispatch to the MCP SDK. One pending proposal is allowed. The renderer reviews drafts and explicitly opts in to sharing a schema-limited summary. The session closes on disconnect, renderer reload, crash or window close. See [the client guide](../CHATGPT.md).
+
 ## Running a suite
 
 `useSuiteRuns.ts` captures the resolver and network configuration when a run starts. `suite.ts` runs steps in order within each thread. Extractors in `extract.ts` update variables scoped to that thread. Subsequent runs pick up changes made during the previous run.

@@ -4,13 +4,15 @@
 
 **From testers to testers.** Hexman is an open-source desktop client for testing REST and GraphQL APIs. Write requests as forms, cURL commands or JSON, run multi-step tests and inspect response times and assertions.
 
-[Quick start](#getting-started) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [ChatGPT guide](CHATGPT.md) · [Apache 2.0](LICENSE)
+[Quick start](#getting-started) · [Request sheets](#run-a-request-sheet) · [QA roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [ChatGPT guide](CHATGPT.md) · [Apache 2.0](LICENSE)
 
 ![Hexman: requests as tiles, environments, response viewer](docs/screenshot.png)
 
 ## What makes it different
 
-- **Tiles, not tabs.** Every request is a tile in the sidebar. A new request gets a numbered name (`Request 3`) right away and sits at the bottom while it's unsaved. Once you save it, it gets a frame and moves up into its folder.
+- **One file for an API flow.** Write a shared header, chain requests, check JSON and pass response values to later steps. Run the same file on the desktop or in CI with JSON and JUnit reports.
+- **Optional AI link.** A local MCP client can [propose a sheet](CHATGPT.md#use-hexman-with-a-local-ai-client). Review and run it yourself, then decide whether to share a summary.
+- **Request tiles.** Every request is a tile in the sidebar. A new request gets a numbered name (`Request 3`) right away and sits at the bottom while it's unsaved. Once you save it, it gets a frame and moves up into its folder.
 - **One request, three languages.** Edit a request as a **form**, as a **cURL** command or as a **JSON** document. All three stay in sync, and every edit flows back into the request. If you paste a `curl …` command into the URL field, Hexman imports the whole request.
 - **Suites, like JMeter.** A suite has a thread group (threads, ramp-up, loops) that runs a chain of saved requests. Each step can assert on status, response time and body content, and **extract** values (JSON path, header or regex) into variables for the next steps, e.g. the token from Login. The summary report shows avg/min/max/P90 and error % per step, plus the latest 50 failed samples and their failure reasons. Each run keeps its starting requests, environment and network settings.
 - **Environments.** Use `{{baseUrl}}`, `{{token}}` and other variables per environment, switched in the top bar. Built-in dynamic values: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`. The URL field shows a preview of the resolved address.
@@ -34,6 +36,34 @@ cd Hexman
 npm ci
 npm run dev
 ```
+
+### Run a request sheet
+
+Start `npm run demo` in another terminal. Open **Request sheet** in the sidebar and click **Run all** (Ctrl+Enter or Cmd+Enter). The built-in [quickstart.http](examples/quickstart.http) checks the service, creates a test user and looks it up by the returned ID. Expand a result to see the response body and headers. Change the expected name to see a failed check on a successful HTTP response.
+
+![Three linked requests with an expanded result](docs/screenshot-sheet.png)
+
+**Save as** (Ctrl+S or Cmd+S) writes a plain `.http` file. **Open** loads one. The editor keeps a draft while you switch views. Save your work before closing Hexman. Sheets live separately from workspace exports and collections.
+
+- Start with `@name = value` variables and shared headers, one per line. Variables resolve in order and can override the selected environment. Every request inherits shared headers. Review all destinations before using a shared credential.
+- Begin each step with `### Title`. Before the method, use `# @expect 201` for an exact status or a family like `2xx` (the default). A sheet can contain up to 100 steps.
+- Use `# @assert $.name = Ada Lovelace` to compare the text of a JSON value. Capture a value with `# @capture userId = $.id` and use `{{userId}}` in later steps. Captures last for one run. They cannot change a later request's origin.
+- Write a method and absolute HTTP(S) URL. Local headers on following lines override shared headers by name. Leave a blank line before a body. Substitution inserts literal text, so check URL encoding and JSON quoting.
+- **Stop on first failure** is enabled by default. Disable it for independent tests. **Stop** cancels the active request and skips remaining steps. Requests already processed by the server can have lasting effects.
+
+### Run the same file in CI
+
+With Node 24, `npm ci` and the demo server running, use the following commands from a source checkout.
+
+```sh
+npm run build
+npm run --silent sheet -- examples/quickstart.http --check
+npm run --silent sheet -- examples/quickstart.http --junit results.xml
+```
+
+The first command builds both entry points. **--check** validates the sheet and variable references without sending requests. Actual capture values are available only during execution. **--junit** requires a new file path. Use **--env-file .env.local** for simple `name=value` lines and **--continue** to run past failures. The CLI uses default network settings and does not load the desktop profile.
+
+The CLI prints JSON with source lines, status codes, pass flags and timings. Exit codes are 0 for success, 1 for failed checks or requests, 2 for input or file errors and 130 for interruption. JSON and JUnit results omit URLs, titles, headers and bodies. Review diagnostics before posting them publicly.
 
 ### Try a local request
 
