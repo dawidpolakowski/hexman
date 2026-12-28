@@ -33,7 +33,7 @@ The [architecture guide](docs/architecture.md) maps requests, suite runs and per
 
 Open [docs/index.html](docs/index.html) directly in a browser. The page uses relative assets and needs no build. Keep the rendered HTTP example in sync with [quickstart.http](examples/quickstart.http). Verify the gallery, keyboard controls and mobile layout. Use synthetic data for screenshots.
 
-A repository administrator can select **Settings → Pages → Deploy from a branch → develop → /docs → Save** once. The site then follows the development branch. Review all files in `docs/` as public content. See [GitHub Pages configuration](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+Each push to `main` publishes the site through `.github/workflows/pages.yml`. `npm run site` builds the same output in `out/site` and fills the "What's new" section from [CHANGELOG.md](CHANGELOG.md), so add user-visible changes there before merging to `main`. Review everything in `docs/` except Markdown files as public content.
 
 ## Reporting bugs
 

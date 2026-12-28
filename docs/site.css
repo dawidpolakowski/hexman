@@ -297,6 +297,48 @@ pre b {
 .more h2 {
   font-size: 36px;
 }
+.log {
+  padding: 80px 0;
+  border-top: 1px solid var(--edge);
+}
+.release {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: #1e2623;
+  padding: 0 24px;
+}
+.release + .release {
+  margin-top: 14px;
+}
+.release summary {
+  padding: 18px 0;
+  cursor: pointer;
+}
+.release h3 {
+  display: inline;
+  font-size: 20px;
+}
+.release time {
+  margin-left: 14px;
+  font: 14px var(--mono);
+  color: var(--quiet);
+}
+.release h4 {
+  margin: 18px 0 6px;
+  color: var(--mint);
+}
+.release ul {
+  margin: 0 0 20px;
+  padding-left: 20px;
+  color: var(--quiet);
+}
+.release li {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.release li strong {
+  color: var(--text);
+}
 footer {
   border-top: 1px solid var(--edge);
   padding: 30px 0 46px;
@@ -311,7 +353,7 @@ footer {
   footer {
     gap: 16px;
   }
-  nav a:nth-child(4) {
+  nav a:nth-child(5) {
     display: none;
   }
   .switch button {
