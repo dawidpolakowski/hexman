@@ -162,7 +162,12 @@ export async function runSuite({
           continue
         }
         const started = performance.now()
-        const result = await send(input)
+        let result: HttpResult
+        try {
+          result = await send(input)
+        } catch (err) {
+          result = { ok: false, error: err instanceof Error ? err.message : String(err) }
+        }
         const sample: Sample = {
           ...base,
           ...assess(step, result, Math.round(performance.now() - started))
@@ -179,47 +184,6 @@ export async function runSuite({
   }
 
   await Promise.all(Array.from({ length: threads }, (_, t) => worker(t)))
-}
-
-/* ---- report ---- */
-
-export interface SummaryRow {
-  samples: number
-  errors: number
-  avg: number
-  min: number
-  max: number
-  p90: number
-}
-
-export function percentile(sorted: number[], p: number): number {
-  if (!sorted.length) return 0
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))]
-}
-
-function summaryRow(samples: Sample[]): SummaryRow {
-  const times = samples.map((s) => s.ms).sort((a, b) => a - b)
-  return {
-    samples: samples.length,
-    errors: samples.filter((s) => s.failures.length > 0).length,
-    avg: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : 0,
-    min: times[0] ?? 0,
-    max: times[times.length - 1] ?? 0,
-    p90: percentile(times, 90)
-  }
-}
-
-export function summarize(
-  steps: SuiteStep[],
-  samples: Sample[]
-): { rows: (SummaryRow & { stepId: string })[]; total: SummaryRow } {
-  return {
-    rows: steps.map((step) => ({
-      stepId: step.id,
-      ...summaryRow(samples.filter((s) => s.stepId === step.id))
-    })),
-    total: summaryRow(samples)
-  }
 }
 
 /* ---- persistence ---- */
