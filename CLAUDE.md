@@ -40,10 +40,11 @@ Hexman is deliberately **not** a Postman/Bruno clone. The owner uses Bruno at wo
 ## Working in this repo
 
 ```
-npm install        # install deps (also downloads the Electron binary — see Gotchas)
+npm ci             # install locked dependencies with Node.js 24
 npm run dev        # launch the app with HMR
 npm test           # unit tests (Vitest): model, formats, suite, main-process http
-npm run test:e2e   # build + drive the real app over CDP against a local demo API; rewrites docs/screenshot*.png
+npm run test:e2e   # build + drive the real app over CDP against a local demo API
+npm run test:e2e -- --screenshots  # regenerate README screenshots
 npm run typecheck  # tsc --noEmit for both main/preload (node) and renderer (web) projects
 npm run lint       # eslint --cache .
 npm run format     # prettier --write . (CI runs format:check)
@@ -55,10 +56,6 @@ CI (`.github/workflows/ci.yml`) runs lint, format:check, typecheck and unit test
 
 `scripts/e2e.mjs` launches Electron with `--user-data-dir` set to a temp profile, so it never touches the real `%APPDATA%\hexman` data. When it fails, it prints the path of a failure screenshot. It also attaches to the main process through `--inspect`, so `stubDialog()` can answer native save/open dialogs with a file path. In e2e helpers, never mutate React-owned DOM nodes (e.g. `.remove()`); mark them with attributes instead, or React crashes on the next render.
 
-## Gotchas
-
-- On this machine, `npm install`'s Electron postinstall (`node_modules/electron/install.js`) can silently no-op and leave `node_modules/electron/dist/` without `electron.exe`, even though `npm install` exits 0 and the zip is already sitting in the local Electron cache (`%LOCALAPPDATA%\electron\Cache\`). `npm run dev`/`build` then fails with `Error: Electron uninstall`. Fix: manually extract the matching version's cached zip into `node_modules/electron/dist/` and write `node_modules/electron/path.txt` containing `electron.exe`, or delete the cache entry and let it re-download.
-
 ## Theming
 
-Renderer color tokens live in `src/renderer/src/assets/base.css`: a GitHub-dark base with neon blue/violet accents. They match the sibling `typewriterx` app's `github-dark` variant. This replaced the earlier gold palette at the owner's request (2026-10-22). Keep new components on the existing CSS custom properties (`--bg`, `--text`, `--primary`, `--violet`, `--success`/`--warn`/`--danger`, `--card-*`, `--input-*`, `--accent-*`) rather than hardcoding hex values.
+Use the light and dark color tokens in `src/renderer/src/assets/base.css`. Test both themes in the full workspace and Focus mode. See [AGENTS.md](AGENTS.md) for the shared coding guide and [docs/architecture.md](docs/architecture.md) for the report and platform icons.

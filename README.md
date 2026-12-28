@@ -1,8 +1,10 @@
-# Hexman
+# <img src="src/renderer/src/assets/rune.png" width="36" alt=""> Hexman
 
 [![CI](https://github.com/dawidpolakowski/Hexman/actions/workflows/ci.yml/badge.svg)](https://github.com/dawidpolakowski/Hexman/actions/workflows/ci.yml)
 
-**From testers to testers.** Hexman is a desktop API testing tool for REST and GraphQL, built with Electron. It's built for people who test APIs every day and are tired of tools that all copy Postman.
+**From testers to testers.** Hexman is an open-source desktop client for testing REST and GraphQL APIs. Write requests as forms, cURL commands or JSON, run multi-step tests and inspect response times and assertions.
+
+[Quick start](#getting-started) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [ChatGPT guide](CHATGPT.md) · [Apache 2.0](LICENSE)
 
 ![Hexman: requests as tiles, environments, response viewer](docs/screenshot.png)
 
@@ -10,8 +12,8 @@
 
 - **Tiles, not tabs.** Every request is a tile in the sidebar. A new request gets a numbered name (`Request 3`) right away and sits at the bottom while it's unsaved. Once you save it, it gets a frame and moves up into its folder.
 - **One request, three languages.** Edit a request as a **form**, as a **cURL** command or as a **JSON** document. All three stay in sync, and every edit flows back into the request. If you paste a `curl …` command into the URL field, Hexman imports the whole request.
-- **Suites, like JMeter.** A suite has a thread group (threads, ramp-up, loops) that runs a chain of saved requests. Each step can assert on status, response time and body content, and **extract** values (JSON path, header or regex) into variables for the next steps, e.g. the token from Login. The summary report shows avg/min/max/P90 and error % per step, plus the failed samples and why each one failed.
-- **Environments.** Use `{{baseUrl}}`, `{{token}}` and other variables per environment, switched from the sidebar. Built-in dynamic values: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`. The URL field shows a preview of the resolved address.
+- **Suites, like JMeter.** A suite has a thread group (threads, ramp-up, loops) that runs a chain of saved requests. Each step can assert on status, response time and body content, and **extract** values (JSON path, header or regex) into variables for the next steps, e.g. the token from Login. The summary report shows avg/min/max/P90 and error % per step, plus the latest 50 failed samples and their failure reasons. Each run keeps its starting requests, environment and network settings.
+- **Environments.** Use `{{baseUrl}}`, `{{token}}` and other variables per environment, switched in the top bar. Built-in dynamic values: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`. The URL field shows a preview of the resolved address.
 - **Header suggestions.** The **+** next to Headers lists the headers your saved requests already use (most used first), then common ones. You can filter the list, or type `Name: value` and press Enter.
 - **Folders.** Group saved requests into folders. Drag tiles between folders or pick a folder in the editor.
 - **Collections as files.** Connect a collections folder and every saved request becomes a plain JSON file, one directory per folder. Share a collection by copying its directory, or keep the whole folder in git.
@@ -24,14 +26,35 @@
 
 ## Getting started
 
-```
-git clone https://github.com/dawidpolakowski/Hexman.git
+Install Git and Node.js 24 with npm. To run the development branch locally, use the following commands.
+
+```sh
+git clone --branch develop https://github.com/dawidpolakowski/Hexman.git
 cd Hexman
-npm install
+npm ci
 npm run dev
 ```
 
-Shortcuts: **Ctrl+S** saves the request, **Ctrl+Enter** (or Enter in the URL field) sends it. While a request runs, **Send** turns into **Cancel**.
+### Try a local request
+
+1. In a second terminal in the same directory, run `npm run demo`. Keep port 4010 available.
+2. Click **Import**, choose [examples/quickstart.json](examples/quickstart.json) and review the preview. Importing the sample again replaces items with matching IDs.
+3. Open **Local health check** and click **Send**. The loopback server returns HTTP 200 and `{"status":"healthy"}`.
+4. Open **Local smoke test** and click **Run**. Expect one sample and zero errors. Stop the demo server with Ctrl+C.
+
+### Workspace controls
+
+**Focus** hides the sidebar and keeps the environment picker available. **Exit focus** restores the sidebar. Hexman remembers the theme and focus preference locally. Confirm a deletion or press Escape to keep the item.
+
+| Action           | Windows and Linux | macOS       |
+| ---------------- | ----------------- | ----------- |
+| Save request     | Ctrl+S            | Cmd+S       |
+| Send from editor | Ctrl+Enter        | Cmd+Enter   |
+| Toggle focus     | Ctrl+Shift+F      | Cmd+Shift+F |
+
+Enter in the URL field sends a request. During a request, **Send** turns into **Cancel**.
+
+![Light theme with focus mode](docs/screenshot-focus.png)
 
 ## Reference
 
@@ -119,13 +142,17 @@ collections/
 
 ## Development
 
-| Command                              | What it does                                                                                                     |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`                        | Run the app with hot reload                                                                                      |
-| `npm test`                           | Unit tests (Vitest)                                                                                              |
-| `npm run test:e2e`                   | Build, then drive the real app against a local demo API on a throwaway profile; refreshes `docs/screenshot*.png` |
-| `npm run typecheck` / `npm run lint` | Static checks                                                                                                    |
-| `npm run build:win`                  | Build a Windows installer                                                                                        |
+| Command                              | What it does                                                   |
+| ------------------------------------ | -------------------------------------------------------------- |
+| `npm run dev`                        | Run the app with hot reload                                    |
+| `npm test`                           | Unit tests (Vitest)                                            |
+| `npm run test:e2e`                   | Build and test Electron with a temporary profile and local API |
+| `npm run typecheck` / `npm run lint` | Static checks                                                  |
+| `npm run test:e2e -- --screenshots`  | Refresh the README screenshots using demo data                 |
+| `npm run check`                      | Lint, formatting, types, unit tests and production build       |
+| `npm run benchmark:report`           | Time a synthetic report workload                               |
+| `npm run icons`                      | Regenerate the desktop icons on macOS                          |
+| `npm run build:win`                  | Build a Windows installer                                      |
 
 ## Contributing
 

@@ -20,13 +20,17 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
-    "postinstall": "electron-builder install-app-deps",
+    "postinstall": "install-electron && electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:linux": "electron-vite build && electron-builder --linux",
     "test": "vitest run",
-    "test:e2e": "electron-vite build && node scripts/e2e.mjs"
+    "test:e2e": "electron-vite build && node scripts/e2e.mjs",
+    "icons": "node scripts/icons.mjs",
+    "check": "npm run lint && npm run format:check && npm test && npm run build",
+    "demo": "node scripts/demo.mjs",
+    "benchmark:report": "node --experimental-strip-types scripts/benchmark-report.mjs"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",

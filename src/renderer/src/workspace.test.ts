@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest'
+import quickstart from '../../../examples/quickstart.json'
 import type { StorageLike } from './model'
 import { KEYS, createFolder, createRequest, toSaved } from './model'
 import { createStep, createSuite } from './suite'
@@ -206,5 +207,20 @@ describe('workspace export / import', () => {
       { label: 'Suites', total: 0, replacing: 0 },
       { label: 'Environments', total: 1, replacing: 0 }
     ])
+  })
+})
+
+it('imports the quickstart suite and links it to the local demo request', () => {
+  const ws = parseWorkspace(JSON.stringify(quickstart))
+  expect(ws.environments).toEqual([])
+  expect(ws.requests[0]).toMatchObject({
+    url: 'http://127.0.0.1:4010/health',
+    method: 'GET',
+    folderId: ws.folders[0].id
+  })
+  expect(ws.suites[0].steps[0]).toMatchObject({
+    requestId: ws.requests[0].id,
+    status: '200',
+    contains: 'healthy'
   })
 })

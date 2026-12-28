@@ -1,0 +1,38 @@
+{
+  "format": "hexman-workspace",
+  "schema": 2,
+  "folders": [{ "id": "demo-local-folder", "name": "Local demo", "collapsed": false }],
+  "requests": [
+    {
+      "id": "demo-local-health",
+      "name": "Local health check",
+      "method": "GET",
+      "kind": "rest",
+      "url": "http://127.0.0.1:4010/health",
+      "headers": "Accept: application/json",
+      "body": "",
+      "variables": "",
+      "folderId": "demo-local-folder"
+    }
+  ],
+  "suites": [
+    {
+      "id": "demo-local-suite",
+      "name": "Local smoke test",
+      "threads": 1,
+      "loops": 1,
+      "rampUp": 0,
+      "steps": [
+        {
+          "id": "demo-local-step",
+          "requestId": "demo-local-health",
+          "status": "200",
+          "maxMs": "",
+          "contains": "healthy",
+          "extract": []
+        }
+      ]
+    }
+  ],
+  "environments": []
+}
