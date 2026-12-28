@@ -83,7 +83,7 @@ function SuiteEditor({
           />
           <span className="env-note">
             {running
-              ? `Running in ${run.environment ?? 'no environment'}`
+              ? `Running in ${run?.environment ?? 'no environment'}`
               : (envName ?? 'No environment')}
           </span>
           {running ? (

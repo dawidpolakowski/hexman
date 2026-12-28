@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // End-to-end test + README screenshots.
 // Launches the built app on a throwaway profile against a local demo API, drives it over the
-// Chrome DevTools Protocol, checks the core flows and writes docs/screenshot*.png.
+// Chrome DevTools Protocol, checks the core flows and optionally updates docs/screenshot*.png with --screenshots.
 // Run with `npm run test:e2e` (builds first).
 import { spawn } from 'node:child_process'
 import {
@@ -273,14 +273,15 @@ try {
       label
     )
   }
-  const viewport = (height) =>
+  const viewport = (height, width = 1360) =>
     cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1360,
+      width,
       height,
       deviceScaleFactor: 2,
       mobile: false
     })
   const shot = async (file, { height = 840, blur = true } = {}) => {
+    if (!process.argv.includes('--screenshots')) return
     if (blur) await evaluate(`document.activeElement?.blur()`)
     if (height !== 840) await viewport(height)
     await sleep(350)
@@ -291,6 +292,8 @@ try {
     console.log(`  📸 docs/${file}`)
   }
 
+  // Keep keyboard input on the test window even if another app gains focus.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await viewport(840)
 
   console.log('Hexman e2e')
@@ -314,6 +317,63 @@ try {
     )) ===
       'cancelRequest,chooseCollectionsFolder,connectCollections,disconnectCollections,getCollectionsRoot,openFile,readCollections,saveFile,sendRequest,writeCollections',
     'the renderer is sandboxed and sees only the narrow window.api'
+  )
+
+  const focusButton = q('.focus-toggle')
+  const themeButton = q('.theme-toggle')
+  const toggleFocus = () =>
+    evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'F', ctrlKey: true, shiftKey: true, cancelable: true
+  }))`)
+  const fitsWindow = async (name) => {
+    await viewport(560, 900)
+    assert(
+      await evaluate(`['.topbar','.workspace','.sidebar'].every(selector => {
+      const el = document.querySelector(selector)
+      return el.scrollWidth <= el.clientWidth
+    })`),
+      `${name} fits a 900px window without horizontal scrolling`
+    )
+    await viewport(840)
+  }
+  await typeInto(q('.url-input'), API + '/health')
+  await click(q('.tile-close'))
+  await waitFor(q('dialog[open]'), 'delete confirmation')
+  assert(
+    await evaluate(`document.activeElement.textContent === 'Cancel'`),
+    'delete defaults to Cancel'
+  )
+  await toggleFocus()
+  assert(
+    await evaluate(`${focusButton}.getAttribute('aria-pressed') === 'false'`),
+    'the dialog blocks workspace shortcuts'
+  )
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27
+  })
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27
+  })
+  await waitFor(`!${q('dialog')}`, 'cancel deletion')
+  assert(
+    await evaluate(`${q('.url-input')}.value === '${API}/health'`),
+    'Escape preserves the draft'
+  )
+  await click(q('.tile-close'))
+  await click(byText('dialog button', 'Delete'))
+  await waitFor(`${q('.url-input')}.value === ''`, 'empty draft')
+  assert((await requestTiles()).length === 1, 'deleting the last request creates a fresh draft')
+  await click(themeButton)
+  await toggleFocus()
+  await waitFor(
+    `localStorage.getItem('hexman.light.v1') === 'true' && localStorage.getItem('hexman.focus.v1') === 'true'`,
+    'local view preferences'
   )
 
   /* --- seed a workspace --- */
@@ -406,6 +466,15 @@ try {
     `document.querySelectorAll('nav[aria-label="Requests"] .tile').length === ${seedRequests.length}`,
     'restored workspace'
   )
+  assert(
+    await evaluate(`getComputedStyle(document.documentElement).colorScheme === 'light' &&
+    !${q('.sidebar')}.getClientRects().length && ${q('.env-picker select')}.value === 'env-local'`),
+    'light theme and focus persist, with the active environment still available'
+  )
+  await click(focusButton)
+  await click(themeButton)
+  await waitFor(`${q('.sidebar')}.getClientRects().length`, 'return to full navigation')
+  await fitsWindow('Request editor')
   let tiles = await requestTiles()
   assert(
     tiles.every((t) => t.saved) &&
@@ -657,7 +726,24 @@ try {
     (await textOf(q('.report-head .chip'))) === 'Failed',
     'a suite with failed samples is marked Failed'
   )
-  await shot('screenshot-suite.png', { height: 1200 })
+  await fitsWindow('Suite report')
+  await shot('screenshot-suite.png', { height: 1480 })
+
+  // A new environment selection must not redirect later threads of an active run.
+  await typeInto(numField('Threads'), '2', { replace: true })
+  await typeInto(numField('Loops'), '1', { replace: true })
+  await typeInto(numField('Ramp-up (s)'), '2', { replace: true })
+  await click(q('.btn-run'))
+  await waitFor(q('.btn-stop'), 'suite running')
+  await choose(q('.env-picker select'), '')
+  await waitFor(`!${q('.btn-stop')}`, 'suite done')
+  assert(
+    await evaluate(`${q('.summary caption')}.textContent.includes('Local') &&
+    !${q('.report')}.textContent.includes('Undefined variable') &&
+    ${q('.summary .total')}.children[1].textContent === '8'`),
+    'later threads use the original environment'
+  )
+  await choose(q('.env-picker select'), 'env-local')
 
   /* --- screenshots of the request views --- */
   await click(tile('Create user'))
@@ -672,6 +758,15 @@ try {
     if ((await evaluate(statusChip)).startsWith('200')) break
   }
   await shot('screenshot.png')
+  await click(themeButton)
+  await click(focusButton)
+  await shot('screenshot-focus.png')
+  assert(
+    await evaluate(`${q('.code-block')}.textContent.includes('Ada Lovelace')`),
+    'changing theme and focus preserves the response'
+  )
+  await click(focusButton)
+  await click(themeButton)
 
   /* --- export / import --- */
   const exported = join(profile, 'exported.json')
@@ -784,7 +879,12 @@ try {
   assert(copyId().startsWith('seed-0~'), 'the copy gets its own ids, written back to its files')
 
   await click(tile('Ping'))
+  await waitFor(`${q('.name-input')}?.value === 'Ping'`, 'Ping editor')
   await typeInto(q('.name-input'), 'Ping v2', { replace: true })
+  await waitFor(
+    `${q('.name-input')}.value === 'Ping v2' && !${q('.btn-save')}.disabled`,
+    'renamed draft'
+  )
   await click(q('.btn-save'))
   await waitForFile('Shared/Ping v2.request.json')
   await waitForFile('Shared/Ping.request.json', false)
@@ -811,7 +911,9 @@ try {
   cdp?.close()
   main?.close()
   app.kill()
+  const forceExit = setTimeout(() => app.kill('SIGKILL'), 5000)
   await exited
+  clearTimeout(forceExit)
   api.close()
   rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }

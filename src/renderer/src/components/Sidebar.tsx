@@ -30,7 +30,6 @@ interface Props {
   onDeleteSuite: (id: string) => void
   onNewEnv: () => void
   onDeleteEnv: (id: string) => void
-  onActivateEnv: (id: string | null) => void
   onImport: () => void
   onExport: () => void
 }
@@ -49,6 +48,7 @@ function Sidebar(p: Props): React.JSX.Element {
 
   const selectable = (selection: Selection): React.HTMLAttributes<HTMLElement> => ({
     role: 'button',
+    'aria-current': isSelected(selection.type, selection.id) ? 'true' : undefined,
     tabIndex: 0,
     onClick: () => p.onSelect(selection),
     onKeyDown: (e) => {
@@ -120,32 +120,6 @@ function Sidebar(p: Props): React.JSX.Element {
 
   return (
     <aside className="sidebar">
-      <header className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          ⬡
-        </span>
-        <div className="brand-text">
-          <span className="brand-name">HEXMAN</span>
-          <span className="brand-tagline">From testers to testers</span>
-        </div>
-      </header>
-
-      <label className="env-picker">
-        <span>ENV</span>
-        <select
-          value={p.activeEnvId ?? ''}
-          aria-label="Active environment"
-          onChange={(e) => p.onActivateEnv(e.target.value || null)}
-        >
-          <option value="">No environment</option>
-          {p.environments.map((env) => (
-            <option key={env.id} value={env.id}>
-              {env.name}
-            </option>
-          ))}
-        </select>
-      </label>
-
       <div className="new-row">
         <button className="btn btn-primary" onClick={() => p.onNewRequest('rest')}>
           + REST
@@ -181,7 +155,10 @@ function Sidebar(p: Props): React.JSX.Element {
                 aria-expanded={!folder.collapsed}
                 onClick={() => p.onToggleFolder(folder.id)}
                 onKeyDown={(e) => {
-                  if (e.target === e.currentTarget && e.key === 'Enter') p.onToggleFolder(folder.id)
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault()
+                    p.onToggleFolder(folder.id)
+                  }
                 }}
               >
                 <span className={`chevron${folder.collapsed ? '' : ' open'}`} aria-hidden="true">

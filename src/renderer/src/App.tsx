@@ -10,6 +10,7 @@ import ResponseView from './components/ResponseView'
 import type { Selection } from './components/Sidebar'
 import Sidebar from './components/Sidebar'
 import SuiteEditor from './components/SuiteEditor'
+import TopBar from './components/TopBar'
 import type { View } from './formats'
 import type { ApiRequest, Environment, Folder, RequestKind, SavedRequest } from './model'
 import {
@@ -21,6 +22,7 @@ import {
   headerSuggestions,
   parseVars,
   persist,
+  readJson,
   resolveRequest,
   restore,
   restoreActiveEnv,
@@ -59,6 +61,10 @@ interface PendingImport {
   lines: ImportLine[]
 }
 
+type DeleteTarget = { type: 'request' | 'folder' | 'suite' | 'env'; id: string }
+
+const FOCUS_KEY = 'hexman.focus.v1'
+const LIGHT_KEY = 'hexman.light.v1'
 const NOTICE_MS = 8000
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
 
@@ -68,6 +74,11 @@ function initialRequests(): ApiRequest[] {
 }
 
 function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
+  const [focus, setFocus] = useState(() => readJson(FOCUS_KEY) === true)
+  const [light, setLight] = useState(() => readJson(LIGHT_KEY) === true)
+  const [deletion, setDeletion] = useState<DeleteTarget | null>(null)
+  useEffect(() => writeJson(FOCUS_KEY, focus), [focus])
+  useEffect(() => writeJson(LIGHT_KEY, light), [light])
   const [initial] = useState(initialRequests)
   const [requests, setRequests] = useState<ApiRequest[]>(initial)
   const [folders, setFolders] = useState<Folder[]>(restoreFolders)
@@ -93,9 +104,12 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
       : null
   )
   // Last saved version of each saved request: edits only reach disk on Save.
-  const snapshots = useRef(
-    new Map<string, SavedRequest>(initial.filter((r) => r.saved).map((r) => [r.id, toSaved(r)]))
+  const [initialSnapshots] = useState(
+    () =>
+      new Map<string, SavedRequest>(initial.filter((r) => r.saved).map((r) => [r.id, toSaved(r)]))
   )
+
+  const snapshots = useRef(initialSnapshots)
 
   // Folders, suites and environments are saved as you go.
   useEffect(() => writeJson(KEYS.folders, folders), [folders])
@@ -115,7 +129,7 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
   const toInput = (r: ApiRequest, extra: Record<string, string> = {}): HttpRequestInput =>
     buildHttpInput(resolveRequest(r, { ...vars, ...extra }))
 
-  const { runs, start, stop } = useSuiteRuns(
+  const { runs, start, stop, discard } = useSuiteRuns(
     (requestId, threadVars) => {
       const r = requests.find((x) => x.id === requestId)
       return r ? toInput(r, threadVars) : undefined
@@ -245,7 +259,7 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
     setSuites((ss) => ss.map((s) => (s.id === id ? { ...s, ...patch } : s)))
 
   const removeSuite = (id: string): void => {
-    stop(id)
+    discard(id)
     setSuites(suites.filter((s) => s.id !== id))
     if (selected.type === 'suite' && selected.id === id) setSelected(firstRequest())
   }
@@ -267,6 +281,19 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
     if (activeEnvId === id) setActiveEnvId(null)
     if (selected.type === 'env' && selected.id === id) setSelected(firstRequest())
   }
+
+  const items = { request: requests, folder: folders, suite: suites, env: environments }
+  const removers = {
+    request: removeRequest,
+    folder: removeFolder,
+    suite: removeSuite,
+    env: removeEnv
+  }
+  const toDelete = deletion && items[deletion.type].find((item) => item.id === deletion.id)
+  const references =
+    deletion?.type === 'request'
+      ? suites.filter((s) => s.steps.some((step) => step.requestId === deletion.id)).length
+      : 0
 
   /* ---- export / import ---- */
 
@@ -400,6 +427,12 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (document.querySelector('dialog[open]') || e.defaultPrevented) return
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        if (!e.repeat) setFocus((current) => !current)
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && shownRequest) {
         e.preventDefault()
         saveRequest(shownRequest.id)
@@ -416,7 +449,16 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
   )
 
   return (
-    <div className="shell">
+    <div className="shell" data-theme={light ? 'light' : 'dark'} data-focus={focus}>
+      <TopBar
+        environments={environments}
+        activeEnvId={activeEnvId}
+        onActivateEnv={setActiveEnvId}
+        focus={focus}
+        onFocusChange={setFocus}
+        light={light}
+        onThemeChange={setLight}
+      />
       <Sidebar
         requests={requests}
         folders={folders}
@@ -427,17 +469,16 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
         runningSuites={runningSuites}
         onSelect={setSelected}
         onNewRequest={addRequest}
-        onDeleteRequest={removeRequest}
+        onDeleteRequest={(id) => setDeletion({ type: 'request', id })}
         onMoveRequest={moveRequest}
         onNewFolder={addFolder}
         onRenameFolder={(id, name) => patchFolder(id, () => ({ name }))}
         onToggleFolder={(id) => patchFolder(id, (f) => ({ collapsed: !f.collapsed }))}
-        onDeleteFolder={removeFolder}
+        onDeleteFolder={(id) => setDeletion({ type: 'folder', id })}
         onNewSuite={addSuite}
-        onDeleteSuite={removeSuite}
+        onDeleteSuite={(id) => setDeletion({ type: 'suite', id })}
         onNewEnv={addEnv}
-        onDeleteEnv={removeEnv}
-        onActivateEnv={setActiveEnvId}
+        onDeleteEnv={(id) => setDeletion({ type: 'env', id })}
         onImport={startImport}
         onExport={exportWorkspace}
       />
@@ -498,6 +539,30 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
           />
         )}
       </main>
+      {deletion && toDelete && (
+        <ConfirmDialog
+          title={`Delete “${toDelete.name}”?`}
+          confirmLabel="Delete"
+          destructive
+          onCancel={() => setDeletion(null)}
+          onConfirm={() => {
+            removers[deletion.type](deletion.id)
+            setDeletion(null)
+          }}
+        >
+          <p className="hint">
+            {deletion.type === 'folder'
+              ? 'Requests in this folder will move to the root.'
+              : deletion.type === 'suite'
+                ? 'This removes the suite and its report. Saved requests stay in place.'
+                : deletion.type === 'env'
+                  ? 'This removes all variables in this environment.'
+                  : 'This removes the request and any unsaved edits.'}
+            {references > 0 && ` Steps in ${references} suite(s) will lose their request.`}
+            {collections.root && ' Changes also apply to your connected collections folder.'}
+          </p>
+        </ConfirmDialog>
+      )}
       {pendingImport && (
         <ImportDialog
           fileName={fileName(pendingImport.path)}

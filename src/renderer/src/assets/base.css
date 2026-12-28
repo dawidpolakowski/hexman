@@ -1,36 +1,58 @@
-/* GitHub-dark foundation with neon accents. Keep UI on these tokens, not raw hex. */
+/* SPDX-License-Identifier: Apache-2.0 */
 :root {
   color-scheme: dark;
-  --bg: #0d1117;
-  --bg-deep: #010409;
-  --bg-raised: #161b22;
-  --text: #e6edf3;
-  --text-muted: #8b949e;
-  --card-bg: rgba(22, 27, 34, 0.7);
-  --card-border: #30363d;
-  --input-bg: #0d1117;
-  --input-border: #30363d;
-  --primary: #58a6ff;
-  --primary-hover: #79b8ff;
-  --primary-glow: rgba(88, 166, 255, 0.35);
-  --primary-text: #010409;
-  --violet: #bc8cff;
-  --violet-glow: rgba(188, 140, 255, 0.35);
-  --success: #3fb950;
-  --warn: #d29922;
-  --danger: #f85149;
+  --bg: #202524;
+  --bg-deep: #222826;
+  --sidebar: #242a28;
+  --bg-raised: #282e2c;
+  --hover: #343d39;
+  --text: #f4f1eb;
+  --text-muted: #b4bdb6;
+  --card-border: #434e48;
+  --input-border: #53615a;
+  --primary: #ff838e;
+  --primary-hover: #ff99a2;
+  --primary-text: #202524;
+  --violet: #c8abff;
+  --code: #b6dcff;
+  --success: #76d7a3;
+  --warn: #f4c476;
+  --danger: #ffa18e;
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 12%);
   --radius: 8px;
-  --shadow: 0 1px 4px rgba(1, 4, 9, 0.6);
-  --shadow-card: 0 0 0 1px #21262d, 0 8px 28px rgba(1, 4, 9, 0.55);
   --transition: 0.16s ease;
-
-  --accent-color: #58a6ff;
-  --accent-border: #1f6feb;
-  --accent-text: #010409;
-  --accent-soft: rgba(88, 166, 255, 0.1);
-
-  --font-ui: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root:has(.shell[data-theme='light']) {
+  color-scheme: light;
+  --bg: #f7f5f0;
+  --bg-deep: #fffefb;
+  --sidebar: #eeece5;
+  --bg-raised: #fffefb;
+  --hover: #e6e5dc;
+  --text: #242b27;
+  --text-muted: #545f58;
+  --card-border: #d5d8cf;
+  --input-border: #a5afa7;
+  --primary: #b42332;
+  --primary-hover: #981c29;
+  --primary-text: #fff;
+  --violet: #6940a4;
+  --code: #245888;
+  --success: #13643e;
+  --warn: #805300;
+  --danger: #a7351f;
+  --shadow-card: 0 1px 3px rgb(36 43 39 / 6%);
+}
+
+:root {
+  --card-bg: var(--bg-raised);
+  --input-bg: var(--bg-deep);
+  --accent-border: var(--primary);
+  --accent-soft: color-mix(in srgb, var(--primary) 10%, var(--bg-raised));
+  --primary-glow: color-mix(in srgb, var(--primary) 22%, transparent);
 }
 
 *,
