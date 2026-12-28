@@ -4,7 +4,7 @@
 
 **From testers to testers.** Hexman is an open-source desktop client for testing REST and GraphQL APIs. Write requests as forms, cURL commands or JSON, run multi-step tests and inspect response times and assertions.
 
-[Quick start](#getting-started) · [Request sheets](#run-a-request-sheet) · [QA roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [ChatGPT guide](CHATGPT.md) · [Apache 2.0](LICENSE)
+[Website](https://dawidpolakowski.github.io/hexman/) · [What's new](https://dawidpolakowski.github.io/hexman/#new) · [Quick start](#getting-started) · [Request sheets](#run-a-request-sheet) · [QA roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [ChatGPT guide](CHATGPT.md) · [Apache 2.0](LICENSE)
 
 ![Hexman: requests as tiles, environments, response viewer](docs/screenshot.png)
 
@@ -28,10 +28,10 @@
 
 ## Getting started
 
-Install Git and Node.js 24 with npm. To run the development branch locally, use the following commands.
+Install Git and Node.js 24 with npm. To run Hexman from source, use the following commands. Ongoing work lives on the `develop` branch.
 
 ```sh
-git clone --branch develop https://github.com/dawidpolakowski/Hexman.git
+git clone https://github.com/dawidpolakowski/Hexman.git
 cd Hexman
 npm ci
 npm run dev
@@ -48,7 +48,7 @@ Start `npm run demo` in another terminal. Open **Request sheet** in the sidebar 
 - Start with `@name = value` variables and shared headers, one per line. Variables resolve in order and can override the selected environment. Every request inherits shared headers. Review all destinations before using a shared credential.
 - Begin each step with `### Title`. Before the method, use `# @expect 201` for an exact status or a family like `2xx` (the default). Redirects are followed unless the step expects a 3xx status. A sheet can contain up to 100 steps.
 - Use `# @assert $.name = Ada Lovelace` to compare the text of a JSON value. Capture a value with `# @capture userId = $.id` and use `{{userId}}` in later steps. Captures last for one run. They cannot change a later request's origin.
-- Write a method and absolute HTTP(S) URL. Local headers on following lines override shared headers by name. Leave a blank line before a body. Substitution inserts literal text, so check URL encoding and JSON quoting.
+- Write a method and absolute HTTP(S) URL. Local headers on following lines override shared headers by name. Put `#` before a header to leave it out. Leave a blank line before a body. Substitution inserts literal text, so check URL encoding and JSON quoting.
 - **Stop on first failure** is enabled by default. Disable it for independent tests. **Stop** cancels the active request and skips remaining steps. Requests already processed by the server can have lasting effects.
 
 ### Run the same file in CI
@@ -105,6 +105,10 @@ Enter in the URL field sends a request. During a request, **Send** turns into **
 ### cURL support
 
 Supported options: `-X`, `-H`, `-d`/`--data`/`--data-raw`/`--data-binary`/`--data-urlencode`, `--json`, `-u`, `-A`, `-e`, `-b`, `-G`, `-I`, and `--url`. Both bash-style copies and Windows `cmd` copies (`^` escapes) work, so Chrome's _Copy as cURL_ output can be pasted directly. Options that don't change the request itself, such as `-s`, `-L`, `-k` and `--compressed`, are ignored (TLS verification is a global setting, see below). Multipart forms (`-F`), uploads (`-T`) and `@file` bodies are not supported yet.
+
+### Redirects
+
+Hexman follows up to 20 redirects. When a redirect leads to another origin, the headers you set (such as `Authorization` or `X-Api-Key`) are not sent there. Only `Content-Type` stays when the body is sent again.
 
 ### Suite assertions
 
@@ -182,6 +186,7 @@ collections/
 | `npm run check`                      | Lint, formatting, types, unit tests and production build       |
 | `npm run benchmark:report`           | Time a synthetic report workload                               |
 | `npm run icons`                      | Regenerate the desktop icons on macOS                          |
+| `npm run site`                       | Build the project site with the changelog into `out/site`      |
 | `npm run build:win`                  | Build a Windows installer                                      |
 
 ## Contributing
