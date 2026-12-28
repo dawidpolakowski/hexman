@@ -28,6 +28,7 @@ jobs:
       - run: npm run format:check
       - run: npm run build
       - run: npm test
+      - run: npm run --silent sheet -- examples/quickstart.http --check
 
   e2e:
     name: End-to-end (Windows)

@@ -6,11 +6,12 @@ import type { Suite } from '../suite'
 import MethodBadge from './MethodBadge'
 
 export interface Selection {
-  type: 'request' | 'suite' | 'env' | 'settings'
+  type: 'request' | 'suite' | 'env' | 'settings' | 'sheet'
   id: string
 }
 
 interface Props {
+  aiStatus: string
   requests: ApiRequest[]
   folders: Folder[]
   suites: Suite[]
@@ -128,6 +129,19 @@ function Sidebar(p: Props): React.JSX.Element {
           + GraphQL
         </button>
       </div>
+
+      <button
+        className="btn sheet-nav"
+        aria-pressed={p.selected.type === 'sheet'}
+        onClick={() => p.onSelect({ type: 'sheet', id: 'sheet' })}
+      >
+        <span aria-hidden="true" className="sheet-symbol">
+          ≡
+        </span>
+        Request sheet
+        <span className="spacer" />
+        <span className="stat">{p.aiStatus || '.http'}</span>
+      </button>
 
       <div className="sidebar-scroll">
         <div className="section-head">

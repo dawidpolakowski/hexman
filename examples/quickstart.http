@@ -1,0 +1,21 @@
+@base = http://127.0.0.1:4010
+Accept: application/json
+
+### Check service health
+# @expect 200
+GET {{base}}/health
+
+### Create a test user
+# @expect 201
+# @capture userId = $.id
+POST {{base}}/users
+Content-Type: application/json
+
+{
+  "name": "Ada Lovelace"
+}
+
+### Read the new user
+# @expect 200
+# @assert $.name = Ada Lovelace
+GET {{base}}/users/{{userId}}

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import { substitute } from '../../shared/variables'
 import type { HttpRequestInput, NetworkSettings } from '../../shared/http'
-import { normalizeNetwork } from '../../shared/http'
+import { METHODS, normalizeNetwork } from '../../shared/http'
 
-export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
+export { parseVars, DYNAMIC_VARS, substitute } from '../../shared/variables'
+
+export { METHODS }
 export type Method = (typeof METHODS)[number]
 export type RequestKind = 'rest' | 'graphql'
 
@@ -174,36 +177,6 @@ export function insertHeader(text: string, line: string): string {
 }
 
 /* ---- environments ---- */
-
-export function parseVars(text: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim()
-    if (!line || line.startsWith('#')) continue
-    const eq = line.indexOf('=')
-    if (eq <= 0) continue
-    out[line.slice(0, eq).trim()] = line.slice(eq + 1).trim()
-  }
-  return out
-}
-
-const DYNAMIC: Record<string, () => string> = {
-  $uuid: () => crypto.randomUUID(),
-  $timestamp: () => String(Math.floor(Date.now() / 1000)),
-  $isoTimestamp: () => new Date().toISOString(),
-  $randomInt: () => String(Math.floor(Math.random() * 1000))
-}
-
-export const DYNAMIC_VARS = Object.keys(DYNAMIC)
-
-/** Replaces {{name}} with environment values and {{$uuid}}-style dynamic values. */
-export function substitute(text: string, vars: Record<string, string>): string {
-  return text.replace(/\{\{\s*([$\w.-]+)\s*\}\}/g, (_match, name: string) => {
-    if (Object.hasOwn(DYNAMIC, name)) return DYNAMIC[name]()
-    if (Object.hasOwn(vars, name)) return vars[name]
-    throw new Error(`Undefined variable {{${name}}}`)
-  })
-}
 
 export function resolveRequest(r: ApiRequest, vars: Record<string, string>): ApiRequest {
   const s = (text: string): string => substitute(text, vars)

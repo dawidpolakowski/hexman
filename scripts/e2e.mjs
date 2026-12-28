@@ -3,7 +3,8 @@
 // Launches the built app on a throwaway profile against a local demo API, drives it over the
 // Chrome DevTools Protocol, checks the core flows and optionally updates docs/screenshot*.png with --screenshots.
 // Run with `npm run test:e2e` (builds first).
-import { spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import { execFile, spawn } from 'node:child_process'
 import {
   cpSync,
   existsSync,
@@ -69,6 +70,8 @@ function demoApi(req, res) {
       return json(201, { id: 43, ...JSON.parse(body || '{}'), createdAt: '2026-10-22T20:15:00Z' })
     }
     if (route === 'POST /api/login') return json(200, { token: 'demo-token', expiresIn: 3600 })
+    if (route === 'POST /users') return json(201, { id: 42, ...JSON.parse(body) })
+    if (route === 'GET /users/42') return json(200, { id: 42, name: 'Ada Lovelace' })
     if (route === 'GET /health') return json(200, { status: 'ok' })
     if (route === 'GET /slow') return setTimeout(() => json(200, { status: 'late' }), 3000)
     if (route === 'POST /graphql') {
@@ -315,7 +318,7 @@ try {
     (await evaluate(
       `typeof require === 'undefined' && typeof process === 'undefined' && !('electron' in window) && Object.keys(window.api).sort().join()`
     )) ===
-      'cancelRequest,chooseCollectionsFolder,connectCollections,disconnectCollections,getCollectionsRoot,openFile,readCollections,saveFile,sendRequest,writeCollections',
+      'aiSession,cancelRequest,chooseCollectionsFolder,connectCollections,disconnectCollections,getCollectionsRoot,onProposal,openFile,readCollections,saveFile,sendRequest,writeCollections',
     'the renderer is sandboxed and sees only the narrow window.api'
   )
 
@@ -639,7 +642,7 @@ try {
       replace: true
     }
   )
-  await click(q('.check-row input'))
+  await click(q('.settings-editor .check-row input'))
   let settings = JSON.parse(await evaluate(`localStorage.getItem('hexman.settings.v1')`))
   assert(
     settings.timeoutMs === 1000 &&
@@ -661,7 +664,7 @@ try {
       replace: true
     }
   )
-  await click(q('.check-row input'))
+  await click(q('.settings-editor .check-row input'))
   settings = JSON.parse(await evaluate(`localStorage.getItem('hexman.settings.v1')`))
   assert(settings.timeoutMs === 30000 && settings.verifyTls === true, 'settings can be put back')
 
@@ -767,6 +770,219 @@ try {
   )
   await click(focusButton)
   await click(themeButton)
+
+  /* --- request sheet and the local MCP endpoint --- */
+  await click(q('.sheet-nav'))
+  const editor = q('.sheet-source textarea')
+  const initialSheet = await evaluate(`${editor}.value`)
+  await typeInto(editor, initialSheet.replace('http://127.0.0.1:4010', API), { replace: true })
+  await click(q('.sheet-run'))
+  await waitFor(`document.querySelectorAll('.sheet-passed').length===3`, 'three sheet results')
+  await click(q('.sheet-row:last-of-type .sheet-row-head'))
+  assert(
+    (await textOf(q('.sheet-row pre'))).includes('Ada Lovelace'),
+    'request sheet passes a captured ID and checks a JSON value'
+  )
+  await fitsWindow('Request sheet')
+  await shot('screenshot-sheet.png')
+  const sheetPath = join(profile, 'flow.http')
+  await stubDialog('save', sheetPath)
+  await click(byText('.sheet-actions button', 'Save as'))
+  await waitFor(`${q('.sheet-message')}?.textContent==='Saved'`, 'save .http file')
+  assert(
+    readFileSync(sheetPath, 'utf8').includes('### Create a test user'),
+    'save writes plain HTTP source'
+  )
+
+  const cli = async (...args) => {
+    try {
+      const { stdout } = await promisify(execFile)(process.execPath, [
+        join(root, 'out/main/cli.js'),
+        ...args
+      ])
+      return { code: 0, ...JSON.parse(stdout) }
+    } catch (error) {
+      return { code: error.code, ...JSON.parse(error.stdout || error.stderr) }
+    }
+  }
+  const check = await cli(sheetPath, '--check')
+  assert(check.code === 0 && check.requests === 3, 'CLI preflights the saved sheet')
+  const run = await cli(sheetPath)
+  assert(
+    run.code === 0 && run.passed && run.results.map((r) => r.status).join() === '200,201,200',
+    'CLI executes the desktop file in order'
+  )
+  const negative = join(profile, 'negative.http')
+  const envFile = join(profile, '.env')
+  const report = join(profile, 'results.xml')
+  writeFileSync(
+    negative,
+    '### Private title\n# @expect 400\nGET {{host}}/health\n### Later\nGET {{host}}/health'
+  )
+  writeFileSync(envFile, 'host=' + API)
+  const invalid = await cli(negative)
+  assert(
+    invalid.code === 2 && invalid.error.includes('Line 3'),
+    'CLI flags the missing environment before execution'
+  )
+  const failure = await cli(negative, '--env-file', envFile, '--junit', report)
+  const xml = readFileSync(report, 'utf8')
+  assert(
+    failure.code === 1 &&
+      failure.results.length === 1 &&
+      !failure.results[0].passed &&
+      xml.includes('failures="1"') &&
+      xml.includes('<skipped/>') &&
+      xml.includes('Line 3 GET') &&
+      !xml.includes('Private title') &&
+      !xml.includes(API),
+    'CLI records failures and skipped steps in JUnit without private text'
+  )
+  const existing = await cli(sheetPath, '--junit', report)
+  assert(
+    existing.code === 2 && readFileSync(report, 'utf8') === xml,
+    'the CLI preserves an existing report'
+  )
+  const continued = await cli(negative, '--env-file', envFile, '--continue')
+  assert(
+    continued.code === 1 && continued.results[1].passed,
+    'CLI can continue after a failed expectation'
+  )
+
+  const aiButton = (label) => byText('.ai-link button', label)
+  await click(aiButton('Start local MCP'))
+  await waitFor(aiButton('Copy URL'), 'MCP link')
+  // Intercept native writes in the disposable process. Never touch the user's clipboard.
+  const mainValue = async (expression) => {
+    const { result, exceptionDetails } = await main.send('Runtime.evaluate', {
+      includeCommandLineAPI: true,
+      returnByValue: true,
+      expression
+    })
+    if (exceptionDetails) throw new Error('Cannot stub the clipboard')
+    return result.value
+  }
+  await mainValue(
+    "require('electron').clipboard.writeText = value => {globalThis.testCopy = value}; true"
+  )
+  const copySetting = async (label) => {
+    await click(aiButton(label === 'URL' ? 'Copy URL' : 'Copy token'))
+    await waitFor(
+      `${q('.ai-link [role=status]')}.textContent === '${label} copied'`,
+      'copy ' + label
+    )
+    return mainValue('globalThis.testCopy')
+  }
+  const link = { url: await copySetting('URL'), token: await copySetting('Token') }
+  assert(
+    link.url.startsWith('http://127.0.0.1:') && link.token.length === 64,
+    'the two copy buttons expose session settings to the local user'
+  )
+  const rpc = async (method, params, headers = {}) =>
+    fetch(link.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: 'Bearer ' + link.token,
+        ...headers
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+    })
+  const readRpc = async (response) => {
+    const text = await response.text()
+    const data = text.split('\n').find((line) => line.startsWith('data:'))
+    return JSON.parse(data ? data.slice(5) : text).result
+  }
+  const tool = async (name, args = {}) =>
+    readRpc(await rpc('tools/call', { name, arguments: args }))
+  assert(
+    (await rpc('tools/list', {}, { Authorization: '' })).status === 401,
+    'the MCP link requires the session token'
+  )
+  assert(
+    (await rpc('tools/list', {}, { Origin: 'https://example.org' })).status === 403,
+    'browser origins cannot call the MCP tools'
+  )
+  const init = await readRpc(
+    await rpc('initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'hexman-test', version: '1' }
+    })
+  )
+  assert(init.serverInfo.name === 'hexman', 'a local MCP client can initialize')
+  const tools = await readRpc(await rpc('tools/list', {}))
+  assert(
+    tools.tools
+      .map((t) => t.name)
+      .sort()
+      .join() === 'propose_sheet,read_summary,sheet_guide,validate_sheet',
+    'MCP exposes only the four sheet tools'
+  )
+  const source =
+    '### AI draft\n# @expect 200\nGET {{baseUrl}}/health\nX-Demo: synthetic-private-marker'
+  assert(
+    (await tool('validate_sheet', { source: '### Empty' })).isError,
+    'the AI can detect malformed request sheets'
+  )
+  await tool('propose_sheet', { source })
+  await waitFor(aiButton('Review proposal'), 'AI proposal badge')
+  assert(
+    (await evaluate(`${editor}.value`)) !== source,
+    'a proposal leaves the editor untouched until review'
+  )
+  await click(aiButton('Review proposal'))
+  await click(byText('dialog button', 'Use sheet'))
+  await waitFor(`${editor}.value===${JSON.stringify(source)}`, 'accepted sheet')
+  assert(!(await evaluate(`!!${q('.sheet-passed')}`)), 'accepting does not run a proposal')
+  await click(q('.sheet-run'))
+  await waitFor(q('.sheet-passed'), 'proposal run')
+  const getSummary = async () => JSON.parse((await tool('read_summary')).content[0].text)
+  assert((await getSummary()).summary === null, 'sheet results stay private until shared')
+  await click(aiButton('Share summary'))
+  await waitFor(`${q('.ai-link [role=status]')}.textContent==='Summary shared'`, 'share results')
+  const { summary: shared } = await getSummary()
+  assert(
+    shared.length === 1 &&
+      shared[0].status === 200 &&
+      Object.keys(shared[0]).sort().join() === 'line,ms,passed,status',
+    'AI receives only the approved result fields'
+  )
+  await click(aiButton('Disconnect'))
+  await waitFor(aiButton('Start local MCP'), 'MCP off')
+  assert(
+    await rpc('tools/list', {}).then(
+      () => false,
+      () => true
+    ),
+    'disconnect closes the local endpoint'
+  )
+  await stubDialog('open', sheetPath)
+  await click(byText('.sheet-actions button', 'Open'))
+  await click(byText('dialog button', 'Choose file'))
+  await waitFor(`${editor}.value.includes('### Create a test user')`, 'reopened HTTP file')
+  assert(
+    (await evaluate(`${editor}.value`)) === readFileSync(sheetPath, 'utf8'),
+    'opening restores the exact saved sheet'
+  )
+  await typeInto(
+    editor,
+    '### Delay\nGET {{baseUrl}}/slow\n### Never send\nGET {{baseUrl}}/health',
+    { replace: true }
+  )
+  await click(q('.sheet-run'))
+  await waitFor(q('.sheet .btn-stop'), 'sheet stop button')
+  await click(q('.sheet .btn-stop'))
+  await waitFor(
+    `${q('.sheet-results [role=status]')}.textContent.includes('Stopped')`,
+    'cancel sheet'
+  )
+  assert(
+    !(await evaluate(`!!${q('.sheet-passed')}`)),
+    'stop cancels the current request and skips later steps'
+  )
+  await click(tile('Get user'))
 
   /* --- export / import --- */
   const exported = join(profile, 'exported.json')

@@ -2,11 +2,14 @@
 // JMeter-style suites: a thread group (threads, ramp-up, loops) runs an ordered list of saved
 // requests; every sample is checked against the step's assertions and rolled up into a report.
 // Extractors turn response values into variables for the later steps of the same thread.
+import { statusMatches } from '../../shared/http'
 import type { HttpRequestInput, HttpResult } from '../../shared/http'
 import type { Extractor } from './extract'
 import { isExtractSource, runExtractors } from './extract'
 import type { StorageLike } from './model'
 import { KEYS, isRecord, nextName, readRecords, writeJson } from './model'
+
+export { statusMatches } from '../../shared/http'
 
 export interface SuiteStep {
   id: string
@@ -60,19 +63,6 @@ export const plannedSamples = (s: Suite): number =>
   clampInt(s.threads, 1, LIMITS.threads) * clampInt(s.loops, 1, LIMITS.loops) * s.steps.length
 
 /* ---- assertions ---- */
-
-export function statusMatches(expected: string, status: number): boolean {
-  const checks = expected.split(',').map((raw) => {
-    const part = raw.trim()
-    const family = /^([1-5])xx$/i.exec(part)
-    if (family) return (s: number): boolean => Math.floor(s / 100) === Number(family[1])
-    const range = /^(\d{3})\s*-\s*(\d{3})$/.exec(part)
-    if (range) return (s: number): boolean => s >= Number(range[1]) && s <= Number(range[2])
-    if (/^\d{3}$/.test(part)) return (s: number): boolean => s === Number(part)
-    throw new Error(`Invalid expected status "${part}"`)
-  })
-  return checks.some((check) => check(status))
-}
 
 export function assess(
   step: SuiteStep,

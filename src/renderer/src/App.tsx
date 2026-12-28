@@ -5,6 +5,7 @@ import ConfirmDialog from './components/ConfirmDialog'
 import EnvEditor from './components/EnvEditor'
 import ImportDialog from './components/ImportDialog'
 import RequestEditor from './components/RequestEditor'
+import RequestSheet from './components/RequestSheet'
 import SettingsEditor from './components/SettingsEditor'
 import ResponseView from './components/ResponseView'
 import type { Selection } from './components/Sidebar'
@@ -74,6 +75,7 @@ function initialRequests(): ApiRequest[] {
 }
 
 function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
+  const [aiStatus, setAiStatus] = useState('')
   const [focus, setFocus] = useState(() => readJson(FOCUS_KEY) === true)
   const [light, setLight] = useState(() => readJson(LIGHT_KEY) === true)
   const [deletion, setDeletion] = useState<DeleteTarget | null>(null)
@@ -142,8 +144,10 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
     selected.type === 'request' ? requests.find((r) => r.id === selected.id) : undefined
   const suite = selected.type === 'suite' ? suites.find((s) => s.id === selected.id) : undefined
   const env = selected.type === 'env' ? environments.find((e) => e.id === selected.id) : undefined
+  const sheetShown = selected.type === 'sheet'
   const settingsShown = selected.type === 'settings'
-  const shownRequest = request ?? (suite || env || settingsShown ? undefined : requests[0])
+  const shownRequest =
+    request ?? (suite || env || settingsShown || sheetShown ? undefined : requests[0])
 
   const firstRequest = (list: ApiRequest[] = requests): Selection => ({
     type: 'request',
@@ -460,6 +464,7 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
         onThemeChange={setLight}
       />
       <Sidebar
+        aiStatus={aiStatus}
         requests={requests}
         folders={folders}
         suites={suites}
@@ -483,6 +488,13 @@ function App({ migration }: { migration: MigrationResult }): React.JSX.Element {
         onExport={exportWorkspace}
       />
       <main className={`workspace${shownRequest ? '' : ' workspace-scroll'}`}>
+        <RequestSheet
+          visible={sheetShown}
+          vars={vars}
+          envName={activeEnv?.name ?? 'No environment'}
+          network={network}
+          onStatus={setAiStatus}
+        />
         {shownRequest && (
           <>
             <RequestEditor
