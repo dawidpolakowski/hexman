@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest'
 import type { HttpRequestInput, HttpResult } from '../../shared/http'
+import { createReport } from './report'
 import type { Sample, Suite } from './suite'
 import {
   assess,
   createStep,
-  percentile,
   persistSuites,
   plannedSamples,
   restoreSuites,
   runSuite,
-  statusMatches,
-  summarize
+  statusMatches
 } from './suite'
 
 const ok = (status: number, body = '', durationMs = 10): HttpResult => ({
@@ -165,6 +164,21 @@ describe('runSuite', () => {
     expect(samples[0].failures).toEqual(['Extract token: $.token not found'])
   })
 
+  it('records a rejected send and continues to the next step', async () => {
+    const samples: Sample[] = []
+    await runSuite({
+      suite: suiteWith({ steps: [createStep('a'), createStep('b')] }),
+      resolve: (id) => ({ method: 'GET', url: id, headers: {} }),
+      send: async ({ url }) => {
+        if (url === 'a') throw new Error('Disconnected')
+        return ok(200)
+      },
+      onSample: (s) => samples.push(s),
+      signal: new AbortController().signal
+    })
+    expect(samples.map((s) => s.failures)).toEqual([['Disconnected'], []])
+  })
+
   it('ramps threads up and stops when aborted', async () => {
     const controller = new AbortController()
     const waits: number[] = []
@@ -188,11 +202,27 @@ describe('runSuite', () => {
 })
 
 describe('report', () => {
-  it('computes percentiles by nearest rank', () => {
-    const times = Array.from({ length: 10 }, (_, i) => (i + 1) * 10)
-    expect(percentile(times, 90)).toBe(90)
-    expect(percentile(times, 100)).toBe(100)
-    expect(percentile([], 90)).toBe(0)
+  it('keeps exact percentiles across batches and only the last 50 failure details', () => {
+    const step = createStep('a')
+    const report = createReport([step])
+    const empty = report.snapshot()
+    const times: number[] = []
+    for (let i = 0; i < 1234; i++) {
+      const ms = (i * 137) % 41
+      times.push(ms)
+      report.add({ stepId: step.id, thread: 0, iteration: i, status: 500, ms, failures: ['x'] })
+      if (i % 41 === 0) {
+        const sorted = [...times].sort((a, b) => a - b)
+        expect(report.snapshot().total.p90).toBe(sorted[Math.ceil(times.length * 0.9) - 1])
+      }
+    }
+    expect(empty.total).toEqual({ samples: 0, errors: 0, avg: 0, min: 0, max: 0, p90: 0 })
+    expect(empty.failures).toEqual([])
+    const result = report.snapshot()
+    expect(result.total.errors).toBe(1234)
+    expect(result.failures.map((s) => s.iteration)).toEqual(
+      Array.from({ length: 50 }, (_, i) => 1233 - i)
+    )
   })
 
   it('summarises per step and in total', () => {
@@ -206,10 +236,14 @@ describe('report', () => {
       ms,
       failures: failed ? ['x'] : []
     })
-    const { rows, total } = summarize(
-      [a, b],
-      [sample(a.id, 10), sample(a.id, 30), sample(b.id, 50, true)]
-    )
+    const report = createReport([a, b])
+    report.add({ ...sample(a.id, 10), extracted: [['id', 'old']] })
+    const first = report.snapshot()
+    report.add({ ...sample(a.id, 30), extracted: [['id', 'new']] })
+    report.add(sample(b.id, 50, true))
+    const { rows, total, extracted } = report.snapshot()
+    expect(first.extracted).toEqual([[a.id, 'id', 'old']])
+    expect(extracted).toEqual([[a.id, 'id', 'new']])
     expect(rows[0]).toMatchObject({ samples: 2, errors: 0, avg: 20, min: 10, max: 30 })
     expect(rows[1]).toMatchObject({ samples: 1, errors: 1, avg: 50 })
     expect(total).toMatchObject({ samples: 3, errors: 1, min: 10, max: 50, p90: 50 })

@@ -38,6 +38,6 @@ body:
     id: logs
     attributes:
       label: Logs / screenshots
-      description: Paste any relevant logs or attach screenshots.
+      description: Share only synthetic data. Remove tokens, cookies, internal URLs and personal information.
     validations:
       required: false

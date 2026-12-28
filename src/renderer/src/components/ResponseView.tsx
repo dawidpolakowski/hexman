@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { memo } from 'react'
 import type { HttpResult } from '../../../shared/http'
 import { prettyBody } from '../model'
 
@@ -73,4 +74,5 @@ function ResponseView({ result, sending }: Props): React.JSX.Element {
   )
 }
 
-export default ResponseView
+// Editing the request leaves its last response unchanged, including large JSON bodies.
+export default memo(ResponseView)

@@ -7,6 +7,7 @@ import type {
   CollectionsWriteResult,
   DiskWorkspace
 } from '../shared/collections'
+import type { AiAction } from '../shared/ai'
 import type { OpenFileResult, SaveFileInput, SaveFileResult } from '../shared/files'
 import type { HttpRequestInput, HttpResult, SendOptions } from '../shared/http'
 
@@ -16,7 +17,16 @@ const api = {
   cancelRequest: (id: string): Promise<boolean> => ipcRenderer.invoke('http:cancel', id),
   saveFile: (input: SaveFileInput): Promise<SaveFileResult> =>
     ipcRenderer.invoke('file:save', input),
-  openFile: (): Promise<OpenFileResult> => ipcRenderer.invoke('file:open'),
+  openFile: (kind?: 'http' | 'json'): Promise<OpenFileResult> =>
+    ipcRenderer.invoke('file:open', kind),
+  aiSession: (action: AiAction): Promise<void> => ipcRenderer.invoke('ai:session', action),
+  onProposal: (receive: (source: string) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, source: string): void => receive(source)
+    ipcRenderer.on('ai:proposal', listener)
+    return () => {
+      ipcRenderer.removeListener('ai:proposal', listener)
+    }
+  },
   getCollectionsRoot: (): Promise<string | null> => ipcRenderer.invoke('collections:get'),
   chooseCollectionsFolder: (): Promise<CollectionsChoice> =>
     ipcRenderer.invoke('collections:choose'),

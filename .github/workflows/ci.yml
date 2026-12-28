@@ -14,28 +14,31 @@ permissions:
 
 jobs:
   checks:
-    name: Lint, types, unit tests
+    name: Lint, build, unit tests
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
-      - run: npm run typecheck
+      - run: npm run build
       - run: npm test
+      - run: npm run --silent sheet -- examples/quickstart.http --check
 
   e2e:
     name: End-to-end (Windows)
+    timeout-minutes: 15
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - name: Run the app against the demo API

@@ -6,10 +6,21 @@ All notable changes to Hexman. Versions follow [semantic versioning](https://sem
 
 ### Added
 
+- A request sheet with shared headers, sequential execution, JSON assertions, captures and per-step results.
+- A command-line runner with preflight validation, JSON output and optional JUnit XML reports.
+- An opt-in local MCP endpoint for reviewed AI proposals and manually shared summaries.
+- A static project site, a three-step local example and a QA roadmap.
+- Light and dark themes, a persistent Focus mode, keyboard controls and confirmation before deleting workspace items.
+- Silver rune icons for macOS, Windows and Linux, a local demo workspace and contributor guides.
+
 - **Collections folder**: connect a folder in Settings and Hexman keeps saved requests, suites and environments there as plain JSON files, one directory per collection. Share a collection by copying its directory (or use git); outside changes show up when the window regains focus. Writes are atomic, and Hexman never deletes files it didn't create or read.
 - **Extractors** in suites: save a value from a step's response (JSON path, header or regex) as `{{variable}}` for the following steps. Variables are per thread; the report shows the latest extracted values.
 
 ### Changed
+
+- Calculate exact suite statistics incrementally, retain the latest 50 failure details and reuse unchanged response views.
+- Keep requests, environment and network settings stable for each suite run.
+- Upgrade Electron to 42 and make documentation screenshot updates opt-in.
 
 - Stored data schema 2 (suite steps carry extractors). Older versions refuse to open it instead of dropping extractors.
 

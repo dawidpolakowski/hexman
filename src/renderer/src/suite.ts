@@ -2,11 +2,14 @@
 // JMeter-style suites: a thread group (threads, ramp-up, loops) runs an ordered list of saved
 // requests; every sample is checked against the step's assertions and rolled up into a report.
 // Extractors turn response values into variables for the later steps of the same thread.
+import { statusMatches } from '../../shared/http'
 import type { HttpRequestInput, HttpResult } from '../../shared/http'
 import type { Extractor } from './extract'
 import { isExtractSource, runExtractors } from './extract'
 import type { StorageLike } from './model'
 import { KEYS, isRecord, nextName, readRecords, writeJson } from './model'
+
+export { statusMatches } from '../../shared/http'
 
 export interface SuiteStep {
   id: string
@@ -60,19 +63,6 @@ export const plannedSamples = (s: Suite): number =>
   clampInt(s.threads, 1, LIMITS.threads) * clampInt(s.loops, 1, LIMITS.loops) * s.steps.length
 
 /* ---- assertions ---- */
-
-export function statusMatches(expected: string, status: number): boolean {
-  const checks = expected.split(',').map((raw) => {
-    const part = raw.trim()
-    const family = /^([1-5])xx$/i.exec(part)
-    if (family) return (s: number): boolean => Math.floor(s / 100) === Number(family[1])
-    const range = /^(\d{3})\s*-\s*(\d{3})$/.exec(part)
-    if (range) return (s: number): boolean => s >= Number(range[1]) && s <= Number(range[2])
-    if (/^\d{3}$/.test(part)) return (s: number): boolean => s === Number(part)
-    throw new Error(`Invalid expected status "${part}"`)
-  })
-  return checks.some((check) => check(status))
-}
 
 export function assess(
   step: SuiteStep,
@@ -162,7 +152,12 @@ export async function runSuite({
           continue
         }
         const started = performance.now()
-        const result = await send(input)
+        let result: HttpResult
+        try {
+          result = await send(input)
+        } catch (err) {
+          result = { ok: false, error: err instanceof Error ? err.message : String(err) }
+        }
         const sample: Sample = {
           ...base,
           ...assess(step, result, Math.round(performance.now() - started))
@@ -179,47 +174,6 @@ export async function runSuite({
   }
 
   await Promise.all(Array.from({ length: threads }, (_, t) => worker(t)))
-}
-
-/* ---- report ---- */
-
-export interface SummaryRow {
-  samples: number
-  errors: number
-  avg: number
-  min: number
-  max: number
-  p90: number
-}
-
-export function percentile(sorted: number[], p: number): number {
-  if (!sorted.length) return 0
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))]
-}
-
-function summaryRow(samples: Sample[]): SummaryRow {
-  const times = samples.map((s) => s.ms).sort((a, b) => a - b)
-  return {
-    samples: samples.length,
-    errors: samples.filter((s) => s.failures.length > 0).length,
-    avg: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : 0,
-    min: times[0] ?? 0,
-    max: times[times.length - 1] ?? 0,
-    p90: percentile(times, 90)
-  }
-}
-
-export function summarize(
-  steps: SuiteStep[],
-  samples: Sample[]
-): { rows: (SummaryRow & { stepId: string })[]; total: SummaryRow } {
-  return {
-    rows: steps.map((step) => ({
-      stepId: step.id,
-      ...summaryRow(samples.filter((s) => s.stepId === step.id))
-    })),
-    total: summaryRow(samples)
-  }
 }
 
 /* ---- persistence ---- */

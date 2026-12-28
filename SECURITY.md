@@ -7,9 +7,11 @@ public GitHub issue.
 
 Instead, report it privately using one of the following:
 
-- [GitHub Security Advisories](../../security/advisories/new) for this
+- [GitHub Security Advisories](https://github.com/dawidpolakowski/hexman/security/advisories/new) for this
   repository (preferred)
 - Email dawidpolakowski@gmail.com
+
+Use the email address if private reporting is unavailable. Remove credentials, private URLs and personal data from all attachments.
 
 Please include:
 
